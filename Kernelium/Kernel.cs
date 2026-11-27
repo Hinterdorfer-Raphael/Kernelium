@@ -1,6 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
+﻿using ILGPU;
 
 namespace Kernelium
 {
@@ -15,6 +13,7 @@ namespace Kernelium
 			Method = method;
 		}
 		public void Compile() => GPU.GetOrCompile(Method);
-		internal ILGPU.Runtime.Kernel GetCompiled() => GPU.GetOrCompile(Method);
+		public void Execute(KernelConfig config, params object[] parameters) => GPU.Execute(Method, config, parameters);
+		public void Execute(int workItems, params object[] parameters) => GPU.Execute(Method, workItems, parameters);
 	}
 }

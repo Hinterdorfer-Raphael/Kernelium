@@ -11,9 +11,4 @@
     <PackageReference Include="ILGPU.Algorithms" Version="1.5.3" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Memory\" />
-    <Folder Include="Execution\" />
-  </ItemGroup>
-
 </Project>
