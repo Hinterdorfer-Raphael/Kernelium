@@ -16,11 +16,10 @@ The goal of Kernelium is simplicity without sacrificing control.
 - Automatic GPU memory management
 - Automatic block and warp configuration
 - Manual execution configuration
-- Asynchronous execution
 - Persistent GPU buffers
 - Automatic resource cleanup
 
-> **Development status:** Kernelium is currently under active development. Parts of the API described below are planned and subject to change.
+> **Development status** — Kernelium is in preview. The package targets .NET 10.
 
 ## Getting Started
 
@@ -29,6 +28,10 @@ The goal of Kernelium is simplicity without sacrificing control.
 Automatically select an available accelerator:
 
 ```csharp
+using ILGPU;
+using Kernelium;
+using Kernelium.Enums;
+
 using var gpu = new GPU(new()
 {
     HardwareType = HardwareType.Auto,
@@ -55,7 +58,7 @@ static void VectorAdd(
 {
     int i = Grid.GlobalIndex.X;
 
-    if (i < result.Length)
+    if (i < a.Length && i < b.Length && i < result.Length)
         result[i] = a[i] + b[i];
 }
 ```
@@ -128,84 +131,57 @@ Indicates whether the kernel is currently cached.
 bool compiled = kernel.IsCompiled;
 ```
 
-## Planned Execution API
+## Execute a Kernel
 
-### Direct Execution
-
-Execute a kernel without creating a reusable kernel instance.
+Pass host arrays directly for a one-off launch.
 
 ```csharp
-float[] result = await gpu.RunAsync<float[]>(VectorAdd, a, b);
+float[] a = [1f, 2f, 3f];
+float[] b = [10f, 20f, 30f];
+var result = new float[a.Length];
+
+var add = gpu.GenerateKernel(VectorAdd);
+add.Execute(result.Length, a, b, result);
+// result contains [11f, 22f, 33f].
 ```
 
-### Reusable Kernels
+Each array argument gets its own temporary device allocation. Kernelium uploads every
+array before launch and copies every array back after a successful launch, including
+arrays used only as inputs. Passing the same array to multiple parameters gives each
+parameter a separate allocation. `Execute` is synchronous and returns after the
+kernel and any copy-back complete.
 
-Configure a kernel once and execute it multiple times.
+### Launch dimensions
+
+`Execute(workItems, ...)` chooses a group size and rounds the launch up to whole
+groups. Guard accesses using the relevant view lengths. If the logical workload is
+smaller than the buffers, pass its length as a separate scalar and check it in the
+kernel too.
+
+Use `Execute(new KernelConfig(blocks, threadsPerBlock), ...)` to specify the grid and
+group dimensions directly. Both dimensions must fit the selected accelerator's limits.
+
+### Reuse device buffers
+
+Upload once when the same data is used by multiple launches, and download the result
+when the host needs it.
 
 ```csharp
-var kernel = gpu.GenerateKernel<float[]>(VectorAdd);
+using var deviceA = gpu.Upload(a);
+using var deviceB = gpu.Upload(b);
+using var deviceResult = gpu.Allocate<float>(result.Length);
 
-float[] result1 = await kernel.RunAsync(a, b);
-float[] result2 = await kernel.RunAsync(c, d);
+add.Execute(result.Length, deviceA, deviceB, deviceResult);
+float[] values = deviceResult.Download();
 ```
 
-### Manual Execution Configuration
+`Allocate<T>` creates a zero-initialized buffer. Use `buffer.Upload(data)` to replace
+its contents or `buffer.Download(destination)` to copy into an existing array. Both
+arrays must match the buffer length. A launch with a `GPUBuffer<T>` uses its existing
+device allocation and leaves the result there until you download it.
 
-Explicitly configure GPU execution parameters.
-
-```csharp
-kernel.Configuration.AutoOptimize = false;
-kernel.Configuration.Blocks = 128;
-kernel.Configuration.WarpsPerBlock = 8;
-
-float[] result = await kernel.RunAsync(a, b);
-```
-
-### Automatic Optimization
-
-Allow Kernelium to determine suitable execution parameters based on the selected accelerator, compiled kernel and workload.
-
-```csharp
-kernel.Configuration.AutoOptimize = true;
-```
-
-### GPU Memory Management
-
-Transfer data to GPU memory and reuse it across multiple kernel executions.
-
-```csharp
-using var gpuA = await gpu.CopyAsync(a);
-using var gpuB = await gpu.CopyAsync(b);
-
-float[] result = await kernel.RunAsync(gpuA, gpuB);
-```
-
-### Persistent GPU Results
-
-Keep intermediate results on the GPU to avoid unnecessary memory transfers.
-
-```csharp
-using var result = await kernel.RunOnDeviceAsync<float>(gpuA, gpuB);
-
-float[] data = await result.DownloadAsync();
-```
-
-### Asynchronous Execution
-
-Execute multiple independent operations asynchronously.
-
-```csharp
-var taskA = kernel.RunAsync(a, b);
-var taskB = kernel.RunAsync(c, d);
-
-await Task.WhenAll(taskA, taskB);
-```
-
-Actual concurrent GPU execution depends on the selected backend, hardware capabilities and stream configuration.
-
-### Automatic Cleanup
-
-Temporary GPU allocations are automatically released after execution. Explicitly allocated GPU buffers remain available until disposed.
+Use a buffer or its `View` with the `GPU` instance that created it. Keep that instance
+and its buffers alive through the launch, and dispose the buffers when finished.
 
 ## Architecture
 
@@ -220,8 +196,7 @@ Kernelium
     +-- GPUBuffer
     +-- Memory Management
     +-- Kernel Cache
-    +-- Launch Optimizer
-    +-- Execution Scheduler
+    +-- Kernel Execution
     |
     v
 ILGPU
@@ -247,7 +222,7 @@ Kernelium handles result retrieval and resource management on the CPU side.
 ## Dependencies
 
 - [ILGPU](https://github.com/m4rs-mt/ILGPU)
-- [ILGPU.Algorithms](https://www.nuget.org/packages/ILGPU.Algorithms/) — optional extended mathematical functionality
+- [ILGPU.Algorithms](https://www.nuget.org/packages/ILGPU.Algorithms/)
 
 ## Resources
 

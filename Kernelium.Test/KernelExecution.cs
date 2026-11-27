@@ -310,10 +310,10 @@ namespace Kernelium.Test
 			Assert.That(data, Is.All.EqualTo(10));
 		}
 
-		[TestCase(1, 32)]
-		[TestCase(2, 32)]
-		[TestCase(4, 64)]
-		[TestCase(16, 128)]
+		[TestCase(32, 1)]
+		[TestCase(16, 4)]
+		[TestCase(32, 8)]
+		[TestCase(128, 16)]
 		public static void ExecuteWithExplicitKernelConfig(
 			int blocks,
 			int threads)

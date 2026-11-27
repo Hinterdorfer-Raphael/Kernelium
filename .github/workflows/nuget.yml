@@ -32,11 +32,8 @@ jobs:
           fi
           echo "package=$version" >> "$GITHUB_OUTPUT"
       - run: dotnet restore Kernelium.slnx
-      - name: Run CPU-compatible tests
-        # The explicit-config cases use group dimensions beyond the CPU accelerator's limit.
-        run: >-
-          dotnet test Kernelium.slnx -c Release --no-restore
-          --filter 'FullyQualifiedName!~ExecuteWithExplicitKernelConfig'
+      - name: Run tests
+        run: dotnet test Kernelium.slnx -c Release --no-restore
       - name: Pack
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.package }}

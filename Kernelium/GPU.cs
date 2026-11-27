@@ -18,7 +18,7 @@ namespace Kernelium
 		private readonly KernelCompiler compiler;
 		private readonly KernelExecutor executor;
 		private readonly ParameterMarshaller marshaller;
-		public GPU(GPUConfiguration config = null)
+		public GPU(GPUConfiguration? config = null)
 		{
 			context = Context.CreateDefault();
 			config ??= new GPUConfiguration();
