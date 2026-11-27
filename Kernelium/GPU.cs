@@ -89,6 +89,37 @@ namespace Kernelium
 				parameters
 			);
 		}
+		/// <summary>Allocates a device buffer initialized to zero.</summary>
+		public GPUBuffer<T> Allocate<T>(int length) where T : unmanaged
+		{
+			var buffer = new GPUBuffer<T>(accelerator, length);
+			try
+			{
+				buffer.View.MemSetToZero();
+				accelerator.DefaultStream.Synchronize();
+				return buffer;
+			}
+			catch
+			{
+				buffer.Dispose();
+				throw;
+			}
+		}
+		public GPUBuffer<T> Upload<T>(T[] data) where T : unmanaged
+		{
+			ArgumentNullException.ThrowIfNull(data);
+			var buffer = new GPUBuffer<T>(accelerator, data.Length);
+			try
+			{
+				buffer.Upload(data);
+				return buffer;
+			}
+			catch
+			{
+				buffer.Dispose();
+				throw;
+			}
+		}
 		public void Dispose()
 		{
 			accelerator.Synchronize();

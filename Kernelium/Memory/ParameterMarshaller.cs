@@ -32,7 +32,17 @@ namespace Kernelium.Memory
 				object parameter = parameters[i];
 
 				ArgumentNullException.ThrowIfNull(parameter);
+				if (parameter is IGPUBuffer gpuBuffer)
+					parameter = gpuBuffer.GetView();
 
+				if (parameter is IArrayView { Buffer: { } backingBuffer })
+				{
+					ObjectDisposedException.ThrowIf(backingBuffer.IsDisposed, backingBuffer);
+					if (!ReferenceEquals(backingBuffer.Accelerator, accelerator))
+						throw new ArgumentException(
+							$"Kernel parameter {i} belongs to a different accelerator.",
+							nameof(parameters));
+				}
 				if (parameter is Array array)
 				{
 					Type type = array.GetType().GetElementType()!;

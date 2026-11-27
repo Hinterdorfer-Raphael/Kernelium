@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 
 namespace Kernelium.Compilation
 {
@@ -14,6 +15,12 @@ namespace Kernelium.Compilation
 				new AssemblyName($"Kernelium_{Guid.NewGuid():N}"),
 				AssemblyBuilderAccess.Run
 			);
+			var accessAttribute = typeof(IgnoresAccessChecksToAttribute)
+				.GetConstructor(new[] { typeof(string) })!;
+			assembly.SetCustomAttribute(new CustomAttributeBuilder(
+				accessAttribute,
+				new object[] { kernel.Module.Assembly.GetName().Name! }
+			));
 			var module = assembly.DefineDynamicModule("Kernels");
 			var type = module.DefineType(
 				"GeneratedKernel",

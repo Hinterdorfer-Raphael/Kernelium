@@ -21,7 +21,7 @@ namespace Kernelium.Test
 		[Test]
 		public static void ExecuteKernelWithoutParameters()
 		{
-			using var gpu = new GPU();
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
 
 			var kernel = gpu.GenerateKernel(
 				TestHelper.NoParameters);
