@@ -1,67 +1,69 @@
 # Kernelium
 
-**A simple, lightweight abstraction over ILGPU for GPU programming in C#.**
+**Run C# compute kernels on CUDA, OpenCL, or the CPU from .NET 10.**
 
-Kernelium provides an easy-to-use API for GPU computing in .NET without the need to manually manage low-level GPU resources. Built on top of [ILGPU](https://github.com/m4rs-mt/ILGPU), it simplifies kernel compilation, memory management, execution configuration and result retrieval while maintaining access to advanced GPU functionality.
+Kernelium wraps ILGPU with a small API for compiling and launching kernels from C#. Pass ordinary arrays for a one-off calculation, or keep data in reusable device buffers across multiple launches. Use it for workloads such as image filters, simulations, and vector or matrix operations.
 
-The goal of Kernelium is simplicity without sacrificing control.
+[NuGet package](https://www.nuget.org/packages/Kernelium) · [Source repository](https://github.com/Hinterdorfer-Raphael/Kernelium)
 
-## Features
+Kernelium is in preview and is MIT licensed. The package targets .NET 10.
 
-- Simple, instance-based GPU API
-- CUDA, OpenCL and CPU backend support
-- Reusable kernel instances
-- Lazy and eager kernel compilation
-- Kernel caching
-- Automatic GPU memory management
-- Automatic block and warp configuration
-- Manual execution configuration
-- Persistent GPU buffers
-- Automatic resource cleanup
+## Install
 
-> **Development status** — Kernelium is in preview. The package targets .NET 10.
+```sh
+dotnet add package Kernelium --version 0.1.0-preview.1
+```
 
-## Getting Started
+## Quickstart
 
-### Initialize a GPU
-
-Automatically select an available accelerator:
+Create a .NET 10 console app, install the package, and use this as `Program.cs`. The CPU backend makes the example runnable without a GPU.
 
 ```csharp
 using ILGPU;
 using Kernelium;
 using Kernelium.Enums;
 
-using var gpu = new GPU(new()
-{
-    HardwareType = HardwareType.Auto,
-    DeviceIndex = 0
-});
-```
+using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
+var add = gpu.GenerateKernel(VectorAdd);
 
-### Supported Backends
+float[] left = [1f, 2f, 3f];
+float[] right = [10f, 20f, 30f];
+var result = new float[left.Length];
 
-| Backend | Hardware |
-|---|---|
-| `Auto` | Automatic device selection |
-| `Cuda` | NVIDIA GPUs |
-| `OpenCL` | Compatible AMD, Intel and NVIDIA GPUs |
-| `Cpu` | CPU execution and debugging |
+add.Execute(result.Length, left, right, result);
+Console.WriteLine(string.Join(", ", result)); // 11, 22, 33
 
-### Define a Kernel
-
-```csharp
-static void VectorAdd(
-    ArrayView<float> a,
-    ArrayView<float> b,
-    ArrayView<float> result)
+static void VectorAdd(ArrayView<float> left, ArrayView<float> right, ArrayView<float> result)
 {
     int i = Grid.GlobalIndex.X;
-
-    if (i < a.Length && i < b.Length && i < result.Length)
-        result[i] = a[i] + b[i];
+    if (i < result.Length)
+        result[i] = left[i] + right[i];
 }
 ```
+
+The example uses equal-length arrays. Kernelium can round the launch up to a full group, so the kernel checks the index before accessing the arrays.
+
+| Backend | When to use it |
+|---|---|
+| `HardwareType.Auto` | Let ILGPU select the preferred available device |
+| `HardwareType.Cuda` | Run on an NVIDIA GPU with CUDA support |
+| `HardwareType.OpenCL` | Run on a device with a compatible OpenCL runtime |
+| `HardwareType.Cpu` | Test or debug on a machine without a GPU |
+
+Use `DeviceIndex` to select a device when requesting an explicit backend.
+
+## API at a glance
+
+| Task | API |
+|---|---|
+| Select an accelerator | `new GPU(new() { HardwareType = HardwareType.Cuda })` |
+| Compile a static C# kernel | `gpu.GenerateKernel(VectorAdd)` |
+| Run a one-off calculation | `kernel.Execute(workItems, input, output)` |
+| Keep data on the device | `gpu.Upload(input)`, `gpu.Allocate<T>(length)` |
+| Retrieve results | `buffer.Download()` or `buffer.Download(destination)` |
+| Set launch dimensions | `kernel.Execute(new KernelConfig(blocks, threadsPerBlock), ...)` |
+
+For coding agents generating an integration, the [NuGet readme](https://www.nuget.org/packages/Kernelium#readme) includes the complete quickstart. The package also ships `llms.txt`, a compact reference to the same APIs and resource rules.
 
 ## API Documentation
 
@@ -77,10 +79,10 @@ Creates a reusable kernel associated with the GPU instance.
 var kernel = gpu.GenerateKernel(VectorAdd);
 ```
 
-Optionally compile the kernel immediately:
+Kernels compile immediately by default. Pass `precompile: false` to defer compilation until the first launch:
 
 ```csharp
-var kernel = gpu.GenerateKernel(VectorAdd, precompile: true);
+var kernel = gpu.GenerateKernel(VectorAdd, precompile: false);
 ```
 
 #### IsCompiled
@@ -229,9 +231,3 @@ Kernelium handles result retrieval and resource management on the CPU side.
 - [ILGPU Documentation](https://ilgpu.net/docs/)
 - [ILGPU GitHub Repository](https://github.com/m4rs-mt/ILGPU)
 - [ILGPU NuGet Package](https://www.nuget.org/packages/ILGPU)
-
-## Project Goal
-
-Kernelium aims to make GPU programming in C# as straightforward as invoking an ordinary delegate, while preserving the performance and flexibility of ILGPU.
-
-**Simple API. Parallel execution. Full control.**

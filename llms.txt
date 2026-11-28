@@ -1,0 +1,20 @@
+# Kernelium
+
+> Kernelium is a .NET 10 library for running C# compute kernels with ILGPU on CUDA, OpenCL, or CPU.
+
+Install the public preview with `dotnet add package Kernelium --version 0.1.0-preview.1`.
+Import `ILGPU`, `Kernelium`, and `Kernelium.Enums`.
+Use `HardwareType.Cpu` for examples that need to work without a GPU.
+
+- Create an accelerator with `using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });`.
+- Define a static `void` kernel that accepts ILGPU `ArrayView<T>` parameters and writes into an output view. Use `Grid.GlobalIndex.X` and guard the index against the logical length because launches can round up.
+- Compile it with `var kernel = gpu.GenerateKernel(MyKernel);` and call `kernel.Execute(workItems, ...)`. Compilation is eager by default. Kernel execution is synchronous.
+- Passing host arrays allocates a temporary device buffer per array argument, uploads each array, and copies each array back on success.
+- To reuse allocations, use `gpu.Upload(input)` and `gpu.Allocate<T>(length)`, pass the returned buffers to `Execute`, and call `output.Download()` when the host needs the result. Dispose buffers before their owning GPU.
+- Keep kernel code within ILGPU's supported subset of C#. Managed objects and arbitrary .NET APIs belong on the host.
+
+## Documentation
+
+- [NuGet readme and runnable quickstart](https://www.nuget.org/packages/Kernelium#readme)
+- [Kernelium source and API reference](https://github.com/Hinterdorfer-Raphael/Kernelium)
+- [ILGPU documentation](https://ilgpu.net/docs/)
