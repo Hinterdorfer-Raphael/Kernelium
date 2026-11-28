@@ -28,10 +28,7 @@ namespace Kernelium.Execution
 			List<Action> copyBack = new();
 			try
 			{
-				parameters = KernelWrapper.ConvertArguments(
-					kernel.Method,
-					parameters
-				);
+				ValidateArguments(kernel, parameters);
 				var compiled = compiler.GetOrCompile(kernel);
 				object[] gpuParameters =
 					marshaller.ConvertParameters(
@@ -42,7 +39,7 @@ namespace Kernelium.Execution
 				compiled.Launch(
 					accelerator.DefaultStream,
 					config,
-					gpuParameters
+					GetLaunchArguments(compiled, gpuParameters)
 				);
 				accelerator.Synchronize();
 				foreach (var copy in copyBack)
@@ -132,19 +129,37 @@ namespace Kernelium.Execution
 		private static int DivideRoundUp(int length, int divisor) =>
 			(int)((length + (long)divisor - 1) / divisor);
 
+		private static void ValidateArguments(Delegate kernel, object[] parameters)
+		{
+			ArgumentNullException.ThrowIfNull(parameters);
+			int expected = kernel.Method.GetParameters().Length;
+			if (parameters.Length != expected)
+				throw new ArgumentException(
+					$"Kernel expects {expected} parameters, but {parameters.Length} were provided.",
+					nameof(parameters));
+		}
+
+		private object[] GetLaunchArguments(ILGPU.Runtime.Kernel compiled, object[] arguments)
+		{
+			// CUDA's parameterless wrapper has one unused argument.
+			if (accelerator.AcceleratorType == AcceleratorType.Cuda &&
+				arguments.Length == 0 && compiled.NumParameters == 1)
+				return new object[] { 0 };
+
+			return arguments;
+		}
+
 		public void ExecuteOnDevice(
 			Delegate kernel,
 			KernelConfig config)
 		{
-			object[] parameters = KernelWrapper.ConvertArguments(
-				kernel.Method,
-				Array.Empty<object>()
-			);
+			object[] parameters = Array.Empty<object>();
+			ValidateArguments(kernel, parameters);
 			var compiled = compiler.GetOrCompile(kernel);
 			compiled.Launch(
 				accelerator.DefaultStream,
 				config,
-				parameters
+				GetLaunchArguments(compiled, parameters)
 			);
 		}
 	}

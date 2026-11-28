@@ -1,4 +1,5 @@
 ﻿using ILGPU;
+using ILGPU.Runtime;
 using ILGPU.Runtime.Cuda;
 
 namespace Kernelium.Test
@@ -39,6 +40,50 @@ namespace Kernelium.Test
 
 			Assert.DoesNotThrow(() =>
 				kernel.Execute(new KernelConfig(1, 1)));
+		}
+
+		[TestCase(Enums.HardwareType.Cuda, AcceleratorType.Cuda)]
+		[TestCase(Enums.HardwareType.OpenCL, AcceleratorType.OpenCL)]
+		public static void ExecuteParameterlessKernelOnGpu(
+			Enums.HardwareType hardwareType,
+			AcceleratorType acceleratorType)
+		{
+			using var context = Context.CreateDefault();
+			if (!context.Devices.Any(device => device.AcceleratorType == acceleratorType))
+				Assert.Ignore($"{acceleratorType} accelerator unavailable.");
+
+			using var gpu = new GPU(new() { HardwareType = hardwareType });
+			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+			Assert.DoesNotThrow(() => kernel.Execute(1));
+
+			gpu.ClearKernelCache();
+			Assert.DoesNotThrow(() => kernel.Execute(1));
+
+			if (acceleratorType == AcceleratorType.OpenCL)
+			{
+				var lambda = gpu.GenerateKernel((Action)(static () => { }));
+				Assert.DoesNotThrow(() => lambda.Execute(1));
+			}
+		}
+
+		[Test]
+		public static void ExecuteParameterlessLambda()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel((Action)(static () => { }));
+
+			Assert.DoesNotThrow(() => kernel.Execute(1));
+		}
+
+		[Test]
+		public static void ExecuteRejectsNullArgumentList()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+
+			var error = Assert.Throws<ArgumentNullException>(() => kernel.Execute(1, null!));
+
+			Assert.That(error!.ParamName, Is.EqualTo("parameters"));
 		}
 
 		[Test]

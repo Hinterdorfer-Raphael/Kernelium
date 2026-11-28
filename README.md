@@ -120,6 +120,10 @@ Kernels compile immediately by default. Pass `precompile: false` to defer compil
 var kernel = gpu.GenerateKernel(VectorAdd, precompile: false);
 ```
 
+On CUDA, define a parameterless kernel as a named static method. A
+parameterless lambda may compile to an instance method, which is unsupported
+by the compatibility wrapper for ILGPU 1.5.3.
+
 #### IsCompiled
 
 Checks whether a kernel is present in the Kernelium compilation cache.
