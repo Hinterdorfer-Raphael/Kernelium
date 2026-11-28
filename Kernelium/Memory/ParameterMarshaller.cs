@@ -1,12 +1,14 @@
 ﻿using ILGPU;
 using ILGPU.Runtime;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Kernelium.Memory
 {
 	internal sealed class ParameterMarshaller
 	{
 		private readonly Accelerator accelerator;
+		private static readonly ConditionalWeakTable<Type, FieldInfo[]> viewFields = new();
 
 		private static readonly MethodInfo marshalArrayMethod =
 			typeof(ParameterMarshaller).GetMethod(
@@ -35,45 +37,62 @@ namespace Kernelium.Memory
 				if (parameter is IGPUBuffer gpuBuffer)
 					parameter = gpuBuffer.GetView();
 
-				if (parameter is IArrayView { Buffer: { } backingBuffer })
-				{
-					ObjectDisposedException.ThrowIf(backingBuffer.IsDisposed, backingBuffer);
-					if (!ReferenceEquals(backingBuffer.Accelerator, accelerator))
-						throw new ArgumentException(
-							$"Kernel parameter {i} belongs to a different accelerator.",
-							nameof(parameters));
-				}
 				var arrayArgument = parameter as ArrayArgument;
-				if ((arrayArgument?.Data ?? parameter) is Array array)
+				if ((arrayArgument?.Data ?? parameter) is not Array array)
 				{
-					Type type = array.GetType().GetElementType()!;
-
-					if (array.GetType() != type.MakeArrayType())
-						throw new NotSupportedException(
-							"Only one-dimensional arrays are supported."
-						);
-
-					bool copyIn = arrayArgument is null || arrayArgument.IsInput;
-					bool copyOut = arrayArgument is null || !arrayArgument.IsInput;
-					result[i] = marshalArrayMethod
-						.MakeGenericMethod(type)
-						.Invoke(this, new object[]
-						{
-							buffers,
-							copyBack,
-							array,
-							copyIn,
-							copyOut
-						})!;
-				}
-				else
-				{
+					ValidateViews(parameter, i);
 					result[i] = parameter;
+					continue;
 				}
+
+				Type elementType = array.GetType().GetElementType()!;
+				if (array.GetType() != elementType.MakeArrayType())
+					throw new NotSupportedException("Only one-dimensional arrays are supported.");
+
+				bool copyIn = arrayArgument is null || arrayArgument.IsInput;
+				bool copyOut = arrayArgument is null || !arrayArgument.IsInput;
+				result[i] = marshalArrayMethod
+					.MakeGenericMethod(elementType)
+					.Invoke(this, new object[] { buffers, copyBack, array, copyIn, copyOut })!;
 			}
 
 			return result;
 		}
+
+		private void ValidateViews(object value, int parameterIndex)
+		{
+			if (value is IArrayView view)
+			{
+				if (view.Buffer is not { } buffer)
+					return;
+
+				ObjectDisposedException.ThrowIf(buffer.IsDisposed, buffer);
+				if (!ReferenceEquals(buffer.Accelerator, accelerator))
+					throw new ArgumentException(
+						$"Kernel parameter {parameterIndex} contains a view from a different accelerator.",
+						"parameters");
+				return;
+			}
+
+			Type type = value.GetType();
+			if (!MayContainView(type))
+				return;
+
+			var fields = viewFields.GetValue(type, static type =>
+				type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+					.Where(field => MayContainView(field.FieldType))
+					.ToArray());
+
+			foreach (var field in fields)
+			{
+				if (field.GetValue(value) is { } fieldValue)
+					ValidateViews(fieldValue, parameterIndex);
+			}
+		}
+
+		private static bool MayContainView(Type type) =>
+			typeof(IArrayView).IsAssignableFrom(type) ||
+			(type.IsValueType && !type.IsPrimitive && !type.IsEnum);
 
 		private ArrayView<T> MarshalArray<T>(
 			List<IDisposable> buffers,

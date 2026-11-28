@@ -141,6 +141,18 @@ namespace Kernelium.Test
 			Assert.That(output, Is.EqualTo(input.Select(value => value * 2)));
 		}
 
+		[Test]
+		public static void CpuRejectsLaunchesWithTooManyPaddedThreads()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute2D(131_072, 32_768));
+
+			var config = new KernelConfig(new Index3D(1_024, 1_024, 4_096), new Index3D(1, 1, 1));
+			Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute(config));
+		}
+
 		[TestCase(0, 8, "width")]
 		[TestCase(8, -1, "height")]
 		public static void Execute2DRejectsNonPositiveDimensions(int width, int height, string parameter)

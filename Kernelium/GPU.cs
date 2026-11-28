@@ -95,12 +95,6 @@ namespace Kernelium
 		{
 			executor.Execute2D(kernel, width, height, parameters);
 		}
-		internal void ExecuteOnDevice(
-			Delegate kernel,
-			KernelConfig config)
-		{
-			executor.ExecuteOnDevice(kernel, config);
-		}
 		public object[] ConvertParameters(
 			List<IDisposable> buffers,
 			List<Action> copyBack,
