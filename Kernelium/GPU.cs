@@ -5,84 +5,125 @@ using ILGPU.Runtime.Cuda;
 using ILGPU.Runtime.OpenCL;
 using Kernelium.DataTypes;
 using Kernelium.Enums;
-using System.Reflection;
+using Kernelium.Compilation;
+using Kernelium.Execution;
+using Kernelium.Memory;
 
 namespace Kernelium
 {
 	public class GPU : IDisposable
 	{
-		private readonly Dictionary<MethodInfo, ILGPU.Runtime.Kernel> kernelCache = new();
-		private readonly object cacheLock = new();
-
 		private readonly Context context;
 		private readonly Accelerator accelerator;
-
-		public GPU(GPUConfiguration config)
+		private readonly KernelCompiler compiler;
+		private readonly KernelExecutor executor;
+		private readonly ParameterMarshaller marshaller;
+		public GPU(GPUConfiguration? config = null)
 		{
 			context = Context.CreateDefault();
-
+			config ??= new GPUConfiguration();
 			accelerator = config.HardwareType switch
 			{
-				HardwareType.Cuda => context.CreateCudaAccelerator(config.DeviceIndex),
-				HardwareType.OpenCL => context.CreateCLAccelerator(config.DeviceIndex),
-				HardwareType.Cpu => context.CreateCPUAccelerator(config.DeviceIndex),
-				HardwareType.Auto => context.GetPreferredDevice(false).CreateAccelerator(context),
+				HardwareType.Cuda =>context.CreateCudaAccelerator(config.DeviceIndex),
+				HardwareType.OpenCL =>context.CreateCLAccelerator(config.DeviceIndex),
+				HardwareType.Cpu =>context.CreateCPUAccelerator(config.DeviceIndex),
+				HardwareType.Auto =>context.GetPreferredDevice(false).CreateAccelerator(context),
 				_ => throw new NotSupportedException()
 			};
+			compiler = new KernelCompiler(accelerator);
+			marshaller = new ParameterMarshaller(accelerator);
+			executor = new KernelExecutor(
+				accelerator,
+				compiler,
+				marshaller
+			);
 		}
-
-		public Kernel GenerateKernel(Delegate kernel, bool precompile = false)
+		public Kernel GenerateKernel(Delegate kernel, bool precompile = true)
 		{
-			ValidateKernel(kernel);
+			KernelCompiler.ValidateKernel(kernel);
 			var instance = new Kernel(this, kernel);
-
 			if (precompile)
 				instance.Compile();
-
 			return instance;
 		}
-
 		internal ILGPU.Runtime.Kernel GetOrCompile(Delegate kernel)
 		{
-			lock (cacheLock)
-			{
-				if (!kernelCache.TryGetValue(kernel.Method, out var compiled))
-				{
-					compiled = accelerator.LoadKernel(kernel.Method);
-					kernelCache.Add(kernel.Method, compiled);
-				}
-
-				return compiled;
-			}
+			return compiler.GetOrCompile(kernel);
 		}
-
 		public bool IsCompiled(Delegate kernel)
 		{
-			lock (cacheLock)
-				return kernelCache.ContainsKey(kernel.Method);
+			return compiler.IsCompiled(kernel);
 		}
-
 		public void ClearKernelCache()
 		{
-			lock (cacheLock)
-				kernelCache.Clear();
+			compiler.Clear();
 		}
-		private static void ValidateKernel(Delegate kernel)
+		internal void Execute(
+			Delegate kernel,
+			KernelConfig config,
+			params object[] parameters)
 		{
-			if (!kernel.Method.IsStatic || kernel.Target != null)
-				throw new ArgumentException("Kernel must be static.");
-
-			if (kernel.Method.ReturnType != typeof(void))
-				throw new ArgumentException("Kernel must return void.");
-
-			if (kernel.GetInvocationList().Length != 1)
-				throw new ArgumentException("Multicast kernels are unsupported.");
+			executor.Execute(kernel, config, parameters);
 		}
-
+		internal void Execute(
+			Delegate kernel,
+			int workItems,
+			params object[] parameters)
+		{
+			executor.Execute(kernel, workItems, parameters);
+		}
+		internal void ExecuteOnDevice(
+			Delegate kernel,
+			KernelConfig config)
+		{
+			executor.ExecuteOnDevice(kernel, config);
+		}
+		public object[] ConvertParameters(
+			List<IDisposable> buffers,
+			List<Action> copyBack,
+			params object[] parameters)
+		{
+			return marshaller.ConvertParameters(
+				buffers,
+				copyBack,
+				parameters
+			);
+		}
+		/// <summary>Allocates a device buffer initialized to zero.</summary>
+		public GPUBuffer<T> Allocate<T>(int length) where T : unmanaged
+		{
+			var buffer = new GPUBuffer<T>(accelerator, length);
+			try
+			{
+				buffer.View.MemSetToZero();
+				accelerator.DefaultStream.Synchronize();
+				return buffer;
+			}
+			catch
+			{
+				buffer.Dispose();
+				throw;
+			}
+		}
+		public GPUBuffer<T> Upload<T>(T[] data) where T : unmanaged
+		{
+			ArgumentNullException.ThrowIfNull(data);
+			var buffer = new GPUBuffer<T>(accelerator, data.Length);
+			try
+			{
+				buffer.Upload(data);
+				return buffer;
+			}
+			catch
+			{
+				buffer.Dispose();
+				throw;
+			}
+		}
 		public void Dispose()
 		{
 			accelerator.Synchronize();
-			ClearKernelCache();
+			compiler.Clear();
 			accelerator.Dispose();
 			context.Dispose();
 		}

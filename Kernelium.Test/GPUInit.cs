@@ -8,7 +8,7 @@ namespace Kernelium.Test
 	[TestFixture]
 	internal static class GPUInit
 	{
-		[TestCase]
+		[Test]
 		public static void TryInit()
 		{
 			Assert.DoesNotThrow(() =>
@@ -20,7 +20,7 @@ namespace Kernelium.Test
 				});
 			});
 		}
-		[TestCase]
+		[Test]
 		public static void TryInitKernel()
 		{
 			Assert.DoesNotThrow(() =>
@@ -31,16 +31,9 @@ namespace Kernelium.Test
 					HardwareType = Enums.HardwareType.Auto
 				});
 
-				var kernel = gpu.GenerateKernel(TestKernel);
+				var kernel = gpu.GenerateKernel(TestHelper.TestKernel);
 				kernel.Compile();
 			});
-		}
-		private static void TestKernel(ArrayView<int> data)
-		{
-			int i = Grid.GlobalIndex.X;
-
-			if (i < data.Length)
-				data[i] = 2 * 2;
 		}
 	}
 }
