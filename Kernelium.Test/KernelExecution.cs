@@ -45,6 +45,30 @@ namespace Kernelium.Test
 			Assert.That(data, Is.All.EqualTo(4));
 		}
 
+		[Test]
+		public static void ExecuteWithInputAndOutputArrays()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(CopyThenClearInput);
+			int[] input = [3, -4, 9];
+			int[] output = [-1, -1, -1];
+
+			kernel.Execute(input.Length, ArrayArgument.Input(input), ArrayArgument.Output(output));
+
+			Assert.That(output, Is.EqualTo(new[] { 3, -4, 9 }));
+			Assert.That(input, Is.EqualTo(new[] { 3, -4, 9 }));
+		}
+
+		private static void CopyThenClearInput(ArrayView<int> input, ArrayView<int> output)
+		{
+			int index = Grid.GlobalIndex.X;
+			if (index < input.Length)
+			{
+				output[index] = input[index];
+				input[index] = 0;
+			}
+		}
+
 		[TestCase(1)]
 		[TestCase(10)]
 		[TestCase(32)]

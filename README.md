@@ -153,6 +153,23 @@ arrays used only as inputs. Passing the same array to multiple parameters gives 
 parameter a separate allocation. `Execute` is synchronous and returns after the
 kernel and any copy-back complete.
 
+### Choose an array transfer direction
+
+For one-off launches, wrap read-only inputs and fully overwritten outputs to skip
+unnecessary copies. The kernel still declares ordinary ILGPU array views.
+
+```csharp
+add.Execute(result.Length,
+    ArrayArgument.Input(a),
+    ArrayArgument.Input(b),
+    ArrayArgument.Output(result));
+```
+
+`Input` uploads the array and skips copying it back. `Output` skips uploading
+the host array and downloads the result after a successful launch. The output
+has unspecified initial contents, so the kernel should write every element
+before download. Pass the plain array when the kernel needs both transfers.
+
 ### Launch dimensions
 
 `Execute(workItems, ...)` chooses a group size and rounds the launch up to whole

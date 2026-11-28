@@ -8,9 +8,9 @@ namespace Kernelium.Memory
 	{
 		private readonly Accelerator accelerator;
 
-		private static readonly MethodInfo uploadMethod =
+		private static readonly MethodInfo marshalArrayMethod =
 			typeof(ParameterMarshaller).GetMethod(
-				nameof(Upload),
+				nameof(MarshalArray),
 				BindingFlags.NonPublic |
 				BindingFlags.Instance
 			)!;
@@ -43,7 +43,8 @@ namespace Kernelium.Memory
 							$"Kernel parameter {i} belongs to a different accelerator.",
 							nameof(parameters));
 				}
-				if (parameter is Array array)
+				var arrayArgument = parameter as ArrayArgument;
+				if ((arrayArgument?.Data ?? parameter) is Array array)
 				{
 					Type type = array.GetType().GetElementType()!;
 
@@ -52,13 +53,15 @@ namespace Kernelium.Memory
 							"Only one-dimensional arrays are supported."
 						);
 
-					result[i] = uploadMethod
+					result[i] = marshalArrayMethod
 						.MakeGenericMethod(type)
 						.Invoke(this, new object[]
 						{
 							buffers,
 							copyBack,
-							array
+							array,
+							arrayArgument is null || arrayArgument.IsInput,
+							arrayArgument is null || !arrayArgument.IsInput
 						})!;
 				}
 				else
@@ -70,18 +73,20 @@ namespace Kernelium.Memory
 			return result;
 		}
 
-		private ArrayView<T> Upload<T>(
+		private ArrayView<T> MarshalArray<T>(
 			List<IDisposable> buffers,
 			List<Action> copyBack,
-			T[] data) where T : unmanaged
+			T[] data, bool copyIn, bool copyOut) where T : unmanaged
 		{
 			var buffer = accelerator.Allocate1D<T>(data.Length);
 
 			buffers.Add(buffer);
 
-			buffer.CopyFromCPU(data);
+			if (copyIn)
+				buffer.CopyFromCPU(data);
 
-			copyBack.Add(() => buffer.CopyToCPU(data));
+			if (copyOut)
+				copyBack.Add(() => buffer.CopyToCPU(data));
 
 			return buffer.View;
 		}
