@@ -1,21 +1,60 @@
 # Kernelium
 
-> Kernelium is a .NET 10 library for running C# compute kernels with ILGPU on CUDA, OpenCL, or CPU.
+> Kernelium is an MIT-licensed .NET 10 library for running C# compute kernels with ILGPU on CUDA, OpenCL, or CPU. Use host arrays for simple launches and reusable device buffers for repeated work.
 
-Install the public preview with `dotnet add package Kernelium --version 0.1.0-preview.1`.
-Import `ILGPU`, `Kernelium`, and `Kernelium.Enums`.
-Use `HardwareType.Cpu` for examples that need to work without a GPU.
+## Install and check the version
 
-- Create an accelerator with `using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });`.
-- Define a static `void` kernel that accepts ILGPU `ArrayView<T>` parameters and writes into an output view. Use `Grid.GlobalIndex.X` and guard the index against the logical length because launches can round up.
-- Compile it with `var kernel = gpu.GenerateKernel(MyKernel);` and call `kernel.Execute(workItems, ...)`. Compilation is eager by default. Kernel execution is synchronous.
-- Use `kernel.Execute2D(width, height, ...)` for automatic 2D launch sizing. In the kernel, guard `Grid.GlobalIndex.X` and `.Y` before indexing a flat row-major array with `y * width + x`. Pass any dimensions the kernel needs as separate arguments.
-- Passing host arrays allocates a temporary device buffer per array argument, uploads each array, and copies each array back on success. Use `ArrayArgument.Input(array)` or `ArrayArgument.Output(array)` to skip one transfer. Fully initialize output-only arrays in the kernel.
-- To reuse allocations, use `gpu.Upload(input)` and `gpu.Allocate<T>(length)`, pass the returned buffers to `Execute`, and call `output.Download()` when the host needs the result. Dispose buffers before their owning GPU.
-- Keep kernel code within ILGPU's supported subset of C#. Managed objects and arbitrary .NET APIs belong on the host.
+- `dotnet add package Kernelium --version 0.1.0-preview.1` installs the first public preview.
+- The quickstart and reusable buffers below work with that preview. `ArrayArgument.Input`, `ArrayArgument.Output`, `Execute2D`, `GPU.Device`, and `GPU.Accelerator` were added after `0.1.0-preview.1`. Check the referenced package version before using them.
+
+## Quickstart
+
+Use this as `Program.cs` in a .NET 10 console app. The CPU backend runs without a GPU.
+
+```csharp
+using ILGPU;
+using Kernelium;
+using Kernelium.Enums;
+
+using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
+var kernel = gpu.GenerateKernel(DoubleValues);
+
+int[] input = [1, 2, 3];
+var output = new int[input.Length];
+kernel.Execute(output.Length, input, output);
+
+Console.WriteLine(string.Join(", ", output)); // 2, 4, 6
+
+static void DoubleValues(ArrayView<int> input, ArrayView<int> output)
+{
+    int i = Grid.GlobalIndex.X;
+    if (i < output.Length)
+        output[i] = input[i] * 2;
+}
+```
+
+## Launches and device selection
+
+- Set `HardwareType.Cuda` for a CUDA-capable NVIDIA device, `HardwareType.OpenCL` for a compatible OpenCL runtime, or `HardwareType.Auto` for ILGPU's preferred available device. `DeviceIndex` selects a device for an explicit backend.
+- `GenerateKernel` compiles eagerly by default. Use `precompile: false` to defer compilation. `Execute` returns after the kernel and any copy-back complete.
+- `kernel.Execute(count, ...)` sizes a 1D launch. `kernel.Execute2D(width, height, ...)` sizes a 2D launch. Pass dimensions again as kernel arguments if the kernel needs them, for example `kernel.Execute2D(width, height, width, height, input, output)`.
+- Launches may round up to a full group. Guard each global index against the logical extent. For a flat row-major image, guard both `x` and `y` before indexing with `y * width + x`.
+- Use the `KernelConfig` overload for explicit grid and group dimensions. Kernel methods use ILGPU's supported subset of C# and write results through `ArrayView<T>`.
+
+## Transfers and resource ownership
+
+- A plain `T[]` gets a temporary device buffer, an upload, and a copy-back on success. With `ArrayArgument.Input(array)` only the upload happens. With `ArrayArgument.Output(array)` only the copy-back happens, so the kernel needs to initialize the entire output.
+- For repeated launches, use `using var source = gpu.Upload(input);` and `using var destination = gpu.Allocate<int>(output.Length);`. Pass both buffers to `Execute` and call `destination.Download(output)` when the host needs the result.
+- Use buffers with the GPU that created them and dispose them before that GPU. Keep intermediate results on the device across launches to avoid repeated allocations and transfers.
+
+## ILGPU interop
+
+- `gpu.Device` reports the actual selected backend and device name, along with memory size, grid and group limits, and backend capabilities.
+- `gpu.Accelerator` is the underlying ILGPU accelerator. The `GPU` instance owns it. Dispose any buffers and streams you create before disposing `GPU`.
+- Pass compatible ILGPU views from the same accelerator to Kernelium. Kernelium launches on the default stream. Synchronize dependent work submitted to a custom stream before launching a Kernelium kernel that uses its results.
 
 ## Documentation
 
-- [NuGet readme and runnable quickstart](https://www.nuget.org/packages/Kernelium#readme)
+- [NuGet package and published quickstart](https://www.nuget.org/packages/Kernelium#readme)
 - [Kernelium source and API reference](https://github.com/Hinterdorfer-Raphael/Kernelium)
 - [ILGPU documentation](https://ilgpu.net/docs/)

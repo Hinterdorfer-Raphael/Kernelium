@@ -18,6 +18,14 @@ namespace Kernelium
 		private readonly KernelCompiler compiler;
 		private readonly KernelExecutor executor;
 		private readonly ParameterMarshaller marshaller;
+
+		/// <summary>Information and capabilities for the selected device.</summary>
+		public Device Device => accelerator.Device;
+
+		/// <summary>The ILGPU accelerator owned by this GPU instance.</summary>
+		/// <remarks>Dispose this GPU instance to release the accelerator.</remarks>
+		public Accelerator Accelerator => accelerator;
+
 		public GPU(GPUConfiguration? config = null)
 		{
 			context = Context.CreateDefault();

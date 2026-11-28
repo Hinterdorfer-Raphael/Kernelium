@@ -57,6 +57,8 @@ Use `DeviceIndex` to select a device when requesting an explicit backend.
 | Task | API |
 |---|---|
 | Select an accelerator | `new GPU(new() { HardwareType = HardwareType.Cuda })` |
+| Inspect the selected device | `gpu.Device.Name`, `gpu.Device.AcceleratorType`, `gpu.Device.Capabilities` |
+| Use ILGPU directly | `gpu.Accelerator` |
 | Compile a static C# kernel | `gpu.GenerateKernel(VectorAdd)` |
 | Run a one-off calculation | `kernel.Execute(workItems, input, output)` |
 | Keep data on the device | `gpu.Upload(input)`, `gpu.Allocate<T>(length)` |
@@ -71,6 +73,38 @@ For coding agents generating an integration, the [NuGet readme](https://www.nuge
 ### GPU
 
 The `GPU` class represents an accelerator instance and manages kernel compilation, execution, caching and GPU memory.
+
+#### Inspect the selected device
+
+`gpu.Device` describes the accelerator that was actually selected, including
+when the configuration uses `HardwareType.Auto`.
+
+```csharp
+var device = gpu.Device;
+Console.WriteLine($"{device.Name} ({device.AcceleratorType})");
+Console.WriteLine($"Max threads per group: {device.MaxNumThreadsPerGroup}");
+Console.WriteLine($"Max group dimensions: {device.MaxGroupSize}");
+```
+
+The device also exposes `MemorySize` in bytes, `MaxGridSize`,
+`MaxSharedMemoryPerGroup`, `WarpSize`, and ILGPU's `Capabilities` for the
+selected backend.
+
+#### Use the underlying ILGPU accelerator
+
+Use `gpu.Accelerator` for direct ILGPU calls, such as allocating an ILGPU
+buffer and passing its view to a Kernelium kernel.
+
+```csharp
+using var buffer = gpu.Accelerator.Allocate1D<int>(length);
+kernel.Execute(length, (ArrayView<int>)buffer.View);
+```
+
+This example expects a kernel with a single `ArrayView<int>` parameter.
+`GPU` owns the accelerator. Keep the `GPU` instance alive while using it
+and dispose your ILGPU buffers and streams before disposing the `GPU`.
+Kernelium launches on the accelerator's default stream. Synchronize any
+work on a custom stream before a Kernelium launch that depends on it.
 
 #### GenerateKernel
 
