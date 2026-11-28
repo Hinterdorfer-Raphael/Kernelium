@@ -1,73 +1,112 @@
 # Kernelium
 
-**A simple, lightweight abstraction over ILGPU for GPU programming in C#.**
+**Run C# compute kernels on CUDA, OpenCL, or the CPU from .NET 10.**
 
-Kernelium provides an easy-to-use API for GPU computing in .NET without the need to manually manage low-level GPU resources. Built on top of [ILGPU](https://github.com/m4rs-mt/ILGPU), it simplifies kernel compilation, memory management, execution configuration and result retrieval while maintaining access to advanced GPU functionality.
+Kernelium wraps ILGPU with a small API for compiling and launching kernels from C#. Pass ordinary arrays for a one-off calculation, or keep data in reusable device buffers across multiple launches. Use it for workloads such as image filters, simulations, and vector or matrix operations.
 
-The goal of Kernelium is simplicity without sacrificing control.
+[NuGet package](https://www.nuget.org/packages/Kernelium) · [Source repository](https://github.com/Hinterdorfer-Raphael/Kernelium)
 
-## Features
+Kernelium is in preview and is MIT licensed. The package targets .NET 10.
 
-- Simple, instance-based GPU API
-- CUDA, OpenCL and CPU backend support
-- Reusable kernel instances
-- Lazy and eager kernel compilation
-- Kernel caching
-- Automatic GPU memory management
-- Automatic block and warp configuration
-- Manual execution configuration
-- Persistent GPU buffers
-- Automatic resource cleanup
+## Install
 
-> **Development status** — Kernelium is in preview. The package targets .NET 10.
+```sh
+dotnet add package Kernelium --version 0.2.0-preview.1
+```
 
-## Getting Started
+## Quickstart
 
-### Initialize a GPU
-
-Automatically select an available accelerator:
+Create a .NET 10 console app, install the package, and use this as `Program.cs`. The CPU backend makes the example runnable without a GPU.
 
 ```csharp
 using ILGPU;
 using Kernelium;
 using Kernelium.Enums;
 
-using var gpu = new GPU(new()
-{
-    HardwareType = HardwareType.Auto,
-    DeviceIndex = 0
-});
-```
+using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
+var add = gpu.GenerateKernel(VectorAdd);
 
-### Supported Backends
+float[] left = [1f, 2f, 3f];
+float[] right = [10f, 20f, 30f];
+var result = new float[left.Length];
 
-| Backend | Hardware |
-|---|---|
-| `Auto` | Automatic device selection |
-| `Cuda` | NVIDIA GPUs |
-| `OpenCL` | Compatible AMD, Intel and NVIDIA GPUs |
-| `Cpu` | CPU execution and debugging |
+add.Execute(result.Length, left, right, result);
+Console.WriteLine(string.Join(", ", result)); // 11, 22, 33
 
-### Define a Kernel
-
-```csharp
-static void VectorAdd(
-    ArrayView<float> a,
-    ArrayView<float> b,
-    ArrayView<float> result)
+static void VectorAdd(ArrayView<float> left, ArrayView<float> right, ArrayView<float> result)
 {
     int i = Grid.GlobalIndex.X;
-
-    if (i < a.Length && i < b.Length && i < result.Length)
-        result[i] = a[i] + b[i];
+    if (i < result.Length)
+        result[i] = left[i] + right[i];
 }
 ```
+
+The example uses equal-length arrays. Kernelium can round the launch up to a full group, so the kernel checks the index before accessing the arrays.
+
+| Backend | When to use it |
+|---|---|
+| `HardwareType.Auto` | Let ILGPU select the preferred available device |
+| `HardwareType.Cuda` | Run on an NVIDIA GPU with CUDA support |
+| `HardwareType.OpenCL` | Run on a device with a compatible OpenCL runtime |
+| `HardwareType.Cpu` | Test or debug on a machine without a GPU |
+
+Use `DeviceIndex` to select a device when requesting an explicit backend.
+
+## API at a glance
+
+| Task | API |
+|---|---|
+| Select an accelerator | `new GPU(new() { HardwareType = HardwareType.Cuda })` |
+| Inspect the selected device | `gpu.Device.Name`, `gpu.Device.AcceleratorType`, `gpu.Device.Capabilities` |
+| Use ILGPU directly | `gpu.Accelerator` |
+| Compile a static C# kernel | `gpu.GenerateKernel(VectorAdd)` |
+| Run a one-off calculation | `kernel.Execute(workItems, input, output)` |
+| Keep data on the device | `gpu.Upload(input)`, `gpu.Allocate<T>(length)` |
+| Retrieve results | `buffer.Download()` or `buffer.Download(destination)` |
+| Launch over a 2D extent | `kernel.Execute2D(width, height, ...)` |
+| Set launch dimensions | `kernel.Execute(new KernelConfig(blocks, threadsPerBlock), ...)` |
+
+For coding agents generating an integration, the [NuGet readme](https://www.nuget.org/packages/Kernelium#readme) includes the complete quickstart. The package also ships `llms.txt`, a compact reference to the same APIs and resource rules.
+
+See the [benchmark results](benchmarks/results/2026-11-28.md) for measurements against native C# and raw ILGPU on a Ryzen 7 5700G and RTX 4060 Ti.
 
 ## API Documentation
 
 ### GPU
 
 The `GPU` class represents an accelerator instance and manages kernel compilation, execution, caching and GPU memory.
+
+#### Inspect the selected device
+
+`gpu.Device` describes the accelerator that was actually selected, including
+when the configuration uses `HardwareType.Auto`.
+
+```csharp
+var device = gpu.Device;
+Console.WriteLine($"{device.Name} ({device.AcceleratorType})");
+Console.WriteLine($"Max threads per group: {device.MaxNumThreadsPerGroup}");
+Console.WriteLine($"Max group dimensions: {device.MaxGroupSize}");
+```
+
+The device also exposes `MemorySize` in bytes, `MaxGridSize`,
+`MaxSharedMemoryPerGroup`, `WarpSize`, and ILGPU's `Capabilities` for the
+selected backend.
+
+#### Use the underlying ILGPU accelerator
+
+Use `gpu.Accelerator` for direct ILGPU calls, such as allocating an ILGPU
+buffer and passing its view to a Kernelium kernel.
+
+```csharp
+using var buffer = gpu.Accelerator.Allocate1D<int>(length);
+kernel.Execute(length, (ArrayView<int>)buffer.View);
+```
+
+This example expects a kernel with a single `ArrayView<int>` parameter.
+`GPU` owns the accelerator. Keep the `GPU` instance alive while using it
+and dispose your ILGPU buffers and streams before disposing the `GPU`.
+Kernelium launches on the accelerator's default stream. Synchronize any
+work on a custom stream before a Kernelium launch that depends on it.
 
 #### GenerateKernel
 
@@ -77,11 +116,15 @@ Creates a reusable kernel associated with the GPU instance.
 var kernel = gpu.GenerateKernel(VectorAdd);
 ```
 
-Optionally compile the kernel immediately:
+Kernels compile immediately by default. Pass `precompile: false` to defer compilation until the first launch:
 
 ```csharp
-var kernel = gpu.GenerateKernel(VectorAdd, precompile: true);
+var kernel = gpu.GenerateKernel(VectorAdd, precompile: false);
 ```
+
+On CUDA, define a parameterless kernel as a named static method. A
+parameterless lambda may compile to an instance method, which is unsupported
+by the compatibility wrapper for ILGPU 1.5.3.
 
 #### IsCompiled
 
@@ -150,6 +193,50 @@ array before launch and copies every array back after a successful launch, inclu
 arrays used only as inputs. Passing the same array to multiple parameters gives each
 parameter a separate allocation. `Execute` is synchronous and returns after the
 kernel and any copy-back complete.
+
+### Choose an array transfer direction
+
+For one-off launches, wrap read-only inputs and fully overwritten outputs to skip
+unnecessary copies. The kernel still declares ordinary ILGPU array views.
+
+```csharp
+add.Execute(result.Length,
+    ArrayArgument.Input(a),
+    ArrayArgument.Input(b),
+    ArrayArgument.Output(result));
+```
+
+`Input` uploads the array and skips copying it back. `Output` skips uploading
+the host array and downloads the result after a successful launch. The output
+has unspecified initial contents, so the kernel should write every element
+before download. Pass the plain array when the kernel needs both transfers.
+
+### Launch a 2D workload
+
+Call `Execute2D(width, height, ...)` to let Kernelium choose a group shape
+and round up each grid dimension. Pass any dimensions the kernel needs as
+ordinary arguments. This example doubles every pixel in a flat row-major image.
+
+```csharp
+static void DoublePixel(int width, int height, ArrayView<int> input, ArrayView<int> output)
+{
+    int x = Grid.GlobalIndex.X;
+    int y = Grid.GlobalIndex.Y;
+    if (x < width && y < height)
+    {
+        int offset = y * width + x;
+        output[offset] = input[offset] * 2;
+    }
+}
+
+var doublePixel = gpu.GenerateKernel(DoublePixel);
+doublePixel.Execute2D(width, height, width, height,
+    ArrayArgument.Input(pixels), ArrayArgument.Output(result));
+```
+
+Both dimensions must be positive. In this example, the input and output each
+contain `width * height` elements. Guard both coordinates because the launch
+can extend past the last pixel.
 
 ### Launch dimensions
 
@@ -229,9 +316,3 @@ Kernelium handles result retrieval and resource management on the CPU side.
 - [ILGPU Documentation](https://ilgpu.net/docs/)
 - [ILGPU GitHub Repository](https://github.com/m4rs-mt/ILGPU)
 - [ILGPU NuGet Package](https://www.nuget.org/packages/ILGPU)
-
-## Project Goal
-
-Kernelium aims to make GPU programming in C# as straightforward as invoking an ordinary delegate, while preserving the performance and flexibility of ILGPU.
-
-**Simple API. Parallel execution. Full control.**

@@ -4,7 +4,7 @@ using Kernelium.Enums;
 namespace Kernelium.Test
 {
 	[TestFixture]
-	internal static class GPUBufferTests
+	public static class GPUBufferTests
 	{
 		private static GPU CreateGpu() => new(new() { HardwareType = HardwareType.Cpu });
 
@@ -144,6 +144,44 @@ namespace Kernelium.Test
 			Assert.Throws<ArgumentException>(() =>
 				kernel.Execute(new KernelConfig(1, 1), useView ? (object)buffer.View : buffer));
 			Assert.That(buffer.Download(), Is.EqualTo(new[] { 1 }));
+		}
+
+		[Test]
+		public static void KernelValidatesNestedViewOwnership()
+		{
+			using var gpu = CreateGpu();
+			using var otherGpu = CreateGpu();
+			using var local = gpu.Upload(new[] { 3 });
+			using var foreign = otherGpu.Upload(new[] { 7 });
+			var kernel = gpu.GenerateKernel(IncrementNestedView);
+			var argument = new NestedView(new BufferView(local.View));
+
+			kernel.Execute(1, argument);
+			Assert.That(local.Download(), Is.EqualTo(new[] { 4 }));
+
+			Assert.Throws<ArgumentException>(() =>
+				kernel.Execute(1, new NestedView(new BufferView(foreign.View))));
+			Assert.That(foreign.Download(), Is.EqualTo(new[] { 7 }));
+
+			local.Dispose();
+			Assert.Throws<ObjectDisposedException>(() => kernel.Execute(1, argument));
+		}
+
+		private static void IncrementNestedView(NestedView argument)
+		{
+			int index = Grid.GlobalIndex.X;
+			if (index < argument.Buffer.View.Length)
+				argument.Buffer.View[index]++;
+		}
+
+		public readonly struct NestedView(BufferView buffer)
+		{
+			public readonly BufferView Buffer = buffer;
+		}
+
+		public readonly struct BufferView(ArrayView<int> view)
+		{
+			public readonly ArrayView<int> View = view;
 		}
 	}
 }

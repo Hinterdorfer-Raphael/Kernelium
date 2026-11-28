@@ -6,14 +6,22 @@ namespace Kernelium.Compilation
 {
 	internal static class KernelWrapper
 	{
-		public static MethodInfo Wrap(MethodInfo kernel)
-		{
-			if (kernel.GetParameters().Length != 0)
-				return kernel;
+		private static readonly ConditionalWeakTable<MethodInfo, MethodInfo> wrappers = new();
 
+		public static MethodInfo WrapForCuda(MethodInfo kernel)
+		{
+			if (!kernel.IsStatic)
+				throw new NotSupportedException(
+					"CUDA requires a static method for a parameterless kernel. Use a named static method or add a kernel parameter.");
+
+			return wrappers.GetValue(kernel, CreateWrapper);
+		}
+
+		private static MethodInfo CreateWrapper(MethodInfo kernel)
+		{
 			var assembly = AssemblyBuilder.DefineDynamicAssembly(
 				new AssemblyName($"Kernelium_{Guid.NewGuid():N}"),
-				AssemblyBuilderAccess.Run
+				AssemblyBuilderAccess.RunAndCollect
 			);
 			var accessAttribute = typeof(IgnoresAccessChecksToAttribute)
 				.GetConstructor(new[] { typeof(string) })!;
@@ -46,21 +54,6 @@ namespace Kernelium.Compilation
 			il.Emit(OpCodes.Ret);
 
 			return type.CreateType()!.GetMethod("Execute")!;
-		}
-
-		public static object[] ConvertArguments(MethodInfo kernel, object[] parameters)
-		{
-			int expected = kernel.GetParameters().Length;
-
-			if (parameters.Length != expected)
-				throw new ArgumentException(
-					$"Kernel expects {expected} parameters, " +
-					$"but {parameters.Length} were provided."
-				);
-
-			if (expected == 0)
-				return new object[] { 0 };
-			return parameters;
 		}
 	}
 }

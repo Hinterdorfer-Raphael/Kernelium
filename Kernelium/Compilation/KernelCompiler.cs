@@ -19,7 +19,10 @@ namespace Kernelium.Compilation
 			{
 				if (!kernelCache.TryGetValue(kernel.Method,out var compiled))
 				{
-					MethodInfo method = KernelWrapper.Wrap(kernel.Method);
+					MethodInfo method = kernel.Method;
+					// ILGPU 1.5.3's CUDA launcher assumes at least one parameter.
+					if (accelerator.AcceleratorType == AcceleratorType.Cuda && method.GetParameters().Length == 0)
+						method = KernelWrapper.WrapForCuda(method);
 					compiled = accelerator.LoadKernel(method);
 					kernelCache.Add(kernel.Method, compiled);
 				}

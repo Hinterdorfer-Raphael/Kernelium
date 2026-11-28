@@ -6,10 +6,10 @@
     <Nullable>enable</Nullable>
     <IsPackable>true</IsPackable>
     <PackageId>Kernelium</PackageId>
-    <Version>0.1.0-preview.1</Version>
+    <Version>0.2.0-preview.1</Version>
     <Authors>Raphael Hinterdorfer</Authors>
-    <Description>A lightweight .NET wrapper over ILGPU for kernel compilation, execution, and reusable device buffers.</Description>
-    <PackageTags>gpu;ilgpu;cuda;opencl;compute</PackageTags>
+    <Description>GPU computing for C# and .NET 10. Compile and launch ILGPU kernels on CUDA, OpenCL, or CPU with automatic array transfers and reusable device buffers.</Description>
+    <PackageTags>gpu gpu-computing gpu-acceleration gpgpu csharp dotnet ilgpu cuda opencl parallel-computing</PackageTags>
     <PackageProjectUrl>https://github.com/Hinterdorfer-Raphael/Kernelium</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Hinterdorfer-Raphael/Kernelium</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -23,6 +23,7 @@
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="/" />
     <None Include="..\LICENSE" Pack="true" PackagePath="/" />
+    <None Include="..\llms.txt" Pack="true" PackagePath="/" />
     <PackageReference Include="ILGPU" Version="1.5.3" />
     <PackageReference Include="ILGPU.Algorithms" Version="1.5.3" />
   </ItemGroup>

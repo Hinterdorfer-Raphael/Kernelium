@@ -1,4 +1,5 @@
 ﻿using ILGPU;
+using ILGPU.Runtime;
 using ILGPU.Runtime.Cuda;
 
 namespace Kernelium.Test
@@ -19,6 +20,17 @@ namespace Kernelium.Test
 		}
 
 		[Test]
+		public static void BothKernelEntryPointsRejectMulticastDelegates()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			Action<ArrayView<int>> kernel = TestHelper.Increment;
+			kernel += TestHelper.Square;
+
+			Assert.Throws<ArgumentException>(() => new Kernel(gpu, kernel));
+			Assert.Throws<ArgumentException>(() => gpu.GenerateKernel(kernel));
+		}
+
+		[Test]
 		public static void ExecuteKernelWithoutParameters()
 		{
 			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
@@ -28,6 +40,50 @@ namespace Kernelium.Test
 
 			Assert.DoesNotThrow(() =>
 				kernel.Execute(new KernelConfig(1, 1)));
+		}
+
+		[TestCase(Enums.HardwareType.Cuda, AcceleratorType.Cuda)]
+		[TestCase(Enums.HardwareType.OpenCL, AcceleratorType.OpenCL)]
+		public static void ExecuteParameterlessKernelOnGpu(
+			Enums.HardwareType hardwareType,
+			AcceleratorType acceleratorType)
+		{
+			using var context = Context.CreateDefault();
+			if (!context.Devices.Any(device => device.AcceleratorType == acceleratorType))
+				Assert.Ignore($"{acceleratorType} accelerator unavailable.");
+
+			using var gpu = new GPU(new() { HardwareType = hardwareType });
+			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+			Assert.DoesNotThrow(() => kernel.Execute(1));
+
+			gpu.ClearKernelCache();
+			Assert.DoesNotThrow(() => kernel.Execute(1));
+
+			if (acceleratorType == AcceleratorType.OpenCL)
+			{
+				var lambda = gpu.GenerateKernel((Action)(static () => { }));
+				Assert.DoesNotThrow(() => lambda.Execute(1));
+			}
+		}
+
+		[Test]
+		public static void ExecuteParameterlessLambda()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel((Action)(static () => { }));
+
+			Assert.DoesNotThrow(() => kernel.Execute(1));
+		}
+
+		[Test]
+		public static void ExecuteRejectsNullArgumentList()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+
+			var error = Assert.Throws<ArgumentNullException>(() => kernel.Execute(1, null!));
+
+			Assert.That(error!.ParamName, Is.EqualTo("parameters"));
 		}
 
 		[Test]
@@ -43,6 +99,81 @@ namespace Kernelium.Test
 				kernel.Execute(new KernelConfig(1, 10), data));
 
 			Assert.That(data, Is.All.EqualTo(4));
+		}
+
+		[Test]
+		public static void ExecuteWithInputAndOutputArrays()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(CopyThenClearInput);
+			int[] input = [3, -4, 9];
+			int[] output = [-1, -1, -1];
+
+			kernel.Execute(input.Length, ArrayArgument.Input(input), ArrayArgument.Output(output));
+
+			Assert.That(output, Is.EqualTo(new[] { 3, -4, 9 }));
+			Assert.That(input, Is.EqualTo(new[] { 3, -4, 9 }));
+		}
+
+		private static void CopyThenClearInput(ArrayView<int> input, ArrayView<int> output)
+		{
+			int index = Grid.GlobalIndex.X;
+			if (index < input.Length)
+			{
+				output[index] = input[index];
+				input[index] = 0;
+			}
+		}
+
+		[TestCase(19, 23)]
+		[TestCase(1, 17)]
+		[TestCase(17, 1)]
+		public static void Execute2DCoversEveryCoordinate(int width, int height)
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(DoublePixel);
+			int[] input = Enumerable.Range(1, width * height).ToArray();
+			int[] output = new int[input.Length];
+
+			kernel.Execute2D(width, height, width, height,
+				ArrayArgument.Input(input), ArrayArgument.Output(output));
+
+			Assert.That(output, Is.EqualTo(input.Select(value => value * 2)));
+		}
+
+		[Test]
+		public static void CpuRejectsLaunchesWithTooManyPaddedThreads()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute2D(131_072, 32_768));
+
+			var config = new KernelConfig(new Index3D(1_024, 1_024, 4_096), new Index3D(1, 1, 1));
+			Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute(config));
+		}
+
+		[TestCase(0, 8, "width")]
+		[TestCase(8, -1, "height")]
+		public static void Execute2DRejectsNonPositiveDimensions(int width, int height, string parameter)
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(DoublePixel, precompile: false);
+
+			var error = Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute2D(width, height));
+
+			Assert.That(error!.ParamName, Is.EqualTo(parameter));
+		}
+
+		private static void DoublePixel(int width, int height, ArrayView<int> input, ArrayView<int> output)
+		{
+			int x = Grid.GlobalIndex.X;
+			int y = Grid.GlobalIndex.Y;
+			if (x < width && y < height)
+			{
+				int offset = y * width + x;
+				output[offset] = input[offset] * 2;
+			}
 		}
 
 		[TestCase(1)]

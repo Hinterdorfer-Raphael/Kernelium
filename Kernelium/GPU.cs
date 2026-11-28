@@ -18,29 +18,44 @@ namespace Kernelium
 		private readonly KernelCompiler compiler;
 		private readonly KernelExecutor executor;
 		private readonly ParameterMarshaller marshaller;
+
+		/// <summary>Information and capabilities for the selected device.</summary>
+		public Device Device => accelerator.Device;
+
+		/// <summary>The ILGPU accelerator owned by this GPU instance.</summary>
+		/// <remarks>Dispose this GPU instance to release the accelerator.</remarks>
+		public Accelerator Accelerator => accelerator;
+
 		public GPU(GPUConfiguration? config = null)
 		{
 			context = Context.CreateDefault();
-			config ??= new GPUConfiguration();
-			accelerator = config.HardwareType switch
+			try
 			{
-				HardwareType.Cuda =>context.CreateCudaAccelerator(config.DeviceIndex),
-				HardwareType.OpenCL =>context.CreateCLAccelerator(config.DeviceIndex),
-				HardwareType.Cpu =>context.CreateCPUAccelerator(config.DeviceIndex),
-				HardwareType.Auto =>context.GetPreferredDevice(false).CreateAccelerator(context),
-				_ => throw new NotSupportedException()
-			};
-			compiler = new KernelCompiler(accelerator);
-			marshaller = new ParameterMarshaller(accelerator);
-			executor = new KernelExecutor(
-				accelerator,
-				compiler,
-				marshaller
-			);
+				config ??= new GPUConfiguration();
+				accelerator = config.HardwareType switch
+				{
+					HardwareType.Cuda => context.CreateCudaAccelerator(config.DeviceIndex),
+					HardwareType.OpenCL => context.CreateCLAccelerator(config.DeviceIndex),
+					HardwareType.Cpu => context.CreateCPUAccelerator(config.DeviceIndex),
+					HardwareType.Auto => context.GetPreferredDevice(false).CreateAccelerator(context),
+					_ => throw new NotSupportedException()
+				};
+				compiler = new KernelCompiler(accelerator);
+				marshaller = new ParameterMarshaller(accelerator);
+				executor = new KernelExecutor(
+					accelerator,
+					compiler,
+					marshaller
+				);
+			}
+			catch
+			{
+				DisposeAcceleratorAndContext();
+				throw;
+			}
 		}
 		public Kernel GenerateKernel(Delegate kernel, bool precompile = true)
 		{
-			KernelCompiler.ValidateKernel(kernel);
 			var instance = new Kernel(this, kernel);
 			if (precompile)
 				instance.Compile();
@@ -72,11 +87,13 @@ namespace Kernelium
 		{
 			executor.Execute(kernel, workItems, parameters);
 		}
-		internal void ExecuteOnDevice(
+		internal void Execute2D(
 			Delegate kernel,
-			KernelConfig config)
+			int width,
+			int height,
+			params object[] parameters)
 		{
-			executor.ExecuteOnDevice(kernel, config);
+			executor.Execute2D(kernel, width, height, parameters);
 		}
 		public object[] ConvertParameters(
 			List<IDisposable> buffers,
@@ -122,10 +139,34 @@ namespace Kernelium
 		}
 		public void Dispose()
 		{
-			accelerator.Synchronize();
-			compiler.Clear();
-			accelerator.Dispose();
-			context.Dispose();
+			try
+			{
+				if (!accelerator.IsDisposed)
+					accelerator.Synchronize();
+			}
+			finally
+			{
+				try
+				{
+					compiler.Clear();
+				}
+				finally
+				{
+					DisposeAcceleratorAndContext();
+				}
+			}
+		}
+
+		private void DisposeAcceleratorAndContext()
+		{
+			try
+			{
+				accelerator?.Dispose();
+			}
+			finally
+			{
+				context.Dispose();
+			}
 		}
 	}
 }
