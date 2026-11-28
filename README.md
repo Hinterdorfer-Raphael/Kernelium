@@ -6,13 +6,17 @@ Kernelium wraps ILGPU with a small API for compiling and launching kernels from 
 
 [NuGet package](https://www.nuget.org/packages/Kernelium) · [Source repository](https://github.com/Hinterdorfer-Raphael/Kernelium)
 
-Kernelium is in preview and is MIT licensed. The package targets .NET 10.
+Kernelium is MIT licensed and targets .NET 10.
 
 ## Install
 
+This README documents Kernelium 0.3.0. Install the package from NuGet:
+
 ```sh
-dotnet add package Kernelium --version 0.2.0-preview.1
+dotnet add package Kernelium --version 0.3.0
 ```
+
+To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
 
 ## Quickstart
 
@@ -61,14 +65,30 @@ Use `DeviceIndex` to select a device when requesting an explicit backend.
 | Use ILGPU directly | `gpu.Accelerator` |
 | Compile a static C# kernel | `gpu.GenerateKernel(VectorAdd)` |
 | Run a one-off calculation | `kernel.Execute(workItems, input, output)` |
+| Submit work and await completion | `kernel.ExecuteAsync(workItems, input, output)` |
 | Keep data on the device | `gpu.Upload(input)`, `gpu.Allocate<T>(length)` |
 | Retrieve results | `buffer.Download()` or `buffer.Download(destination)` |
 | Launch over a 2D extent | `kernel.Execute2D(width, height, ...)` |
 | Set launch dimensions | `kernel.Execute(new KernelConfig(blocks, threadsPerBlock), ...)` |
 
-For coding agents generating an integration, the [NuGet readme](https://www.nuget.org/packages/Kernelium#readme) includes the complete quickstart. The package also ships `llms.txt`, a compact reference to the same APIs and resource rules.
+The package ships `llms.txt`, a compact reference to the same APIs and resource rules. The quickstart for each published version is available on NuGet. [NuGet README](https://www.nuget.org/packages/Kernelium#readme)
 
-See the [benchmark results](benchmarks/results/2026-11-28.md) for measurements against native C# and raw ILGPU on a Ryzen 7 5700G and RTX 4060 Ti.
+## Benchmarks
+
+The November 28 release run measured 72 cases on a Ryzen 7 5700G and RTX 4060 Ti.
+At 4096², Kernelium CUDA completed Mandelbrot in 12.11 ms versus 333.79 ms
+for native-threaded C#. For 4096² vector addition split into two batches, CUDA
+async submission averaged 11.44 ms versus 14.43 ms for serial submission.
+The CUDA timings include output downloads. The run covered CUDA and CPU.
+[Full benchmark results](benchmarks/results/2026-11-28.md)
+
+The workspace project at `examples/Kernelium.Benchmarks` compares two serial
+launches, two async launches submitted together, and two async launches
+submitted from dedicated host threads. Run `dotnet run -c Release -- --filter "*Batches"`
+from that project directory for timings that include downloads. Use
+`--gpu-only` for the CUDA and GPU-backed OpenCL suite and
+`--cuda-async-throughput` to compare CUDA serial and async launches with data
+kept on the device.
 
 ## API Documentation
 
@@ -105,8 +125,10 @@ kernel.Execute(length, (ArrayView<int>)buffer.View);
 This example expects a kernel with a single `ArrayView<int>` parameter.
 `GPU` owns the accelerator. Keep the `GPU` instance alive while using it
 and dispose your ILGPU buffers and streams before disposing the `GPU`.
-Kernelium launches on the accelerator's default stream. Synchronize any
-work on a custom stream before a Kernelium launch that depends on it.
+Synchronous Kernelium operations use and wait for the accelerator's default stream.
+Async launches use Kernelium-owned streams on CUDA and OpenCL. Coordinate dependencies
+across streams and keep resources alive when using direct ILGPU calls or
+`gpu.ConvertParameters`, which are outside Kernelium's operation tracking.
 
 #### GenerateKernel
 
@@ -144,7 +166,11 @@ gpu.ClearKernelCache();
 
 #### Dispose
 
-Releases the accelerator and its associated resources.
+Closes the GPU to new work, waits for accepted work including queued launches, then
+releases the accelerator and its associated resources. Repeated disposal is safe.
+If a driver failure prevents Kernelium from confirming that retained work has
+completed, disposal throws and preserves the affected native resources until
+process exit.
 
 ```csharp
 gpu.Dispose();
@@ -176,15 +202,11 @@ bool compiled = kernel.IsCompiled;
 
 ## Execute a Kernel
 
-Pass host arrays directly for a one-off launch.
+Pass host arrays directly for a one-off launch. This uses `add`, `left`,
+`right`, and `result` from the quickstart.
 
 ```csharp
-float[] a = [1f, 2f, 3f];
-float[] b = [10f, 20f, 30f];
-var result = new float[a.Length];
-
-var add = gpu.GenerateKernel(VectorAdd);
-add.Execute(result.Length, a, b, result);
+add.Execute(result.Length, left, right, result);
 // result contains [11f, 22f, 33f].
 ```
 
@@ -201,8 +223,8 @@ unnecessary copies. The kernel still declares ordinary ILGPU array views.
 
 ```csharp
 add.Execute(result.Length,
-    ArrayArgument.Input(a),
-    ArrayArgument.Input(b),
+    ArrayArgument.Input(left),
+    ArrayArgument.Input(right),
     ArrayArgument.Output(result));
 ```
 
@@ -210,6 +232,37 @@ add.Execute(result.Length,
 the host array and downloads the result after a successful launch. The output
 has unspecified initial contents, so the kernel should write every element
 before download. Pass the plain array when the kernel needs both transfers.
+
+### Submit work asynchronously
+
+Use `ExecuteAsync(workItems, ...)`, `ExecuteAsync(config, ...)`, or
+`Execute2DAsync(width, height, ...)`. Each task reports its operation's errors and
+completes successfully after the kernel, host copy-back, and temporary resource cleanup.
+
+The vector-add kernel from the quickstart can use the same stable inputs in two
+submissions with separate outputs.
+
+```csharp
+float[] first = new float[left.Length];
+float[] second = new float[left.Length];
+
+await Task.WhenAll(
+    add.ExecuteAsync(first.Length, ArrayArgument.Input(left), ArrayArgument.Input(right), ArrayArgument.Output(first)),
+    add.ExecuteAsync(second.Length, ArrayArgument.Input(right), ArrayArgument.Input(left), ArrayArgument.Output(second)));
+```
+
+Kernelium borrows the arrays through task completion. You may read and share input-only
+arrays while work is pending, and their contents must stay stable. Leave output and
+read/write arrays untouched until every pending use completes. A repeated array
+argument still gets a separate temporary device allocation for each parameter.
+
+Kernelium orders conflicting operations by submission, including synchronous launches
+and buffer transfers. Uses of the same host array conflict when either operation writes,
+even across GPU instances. Buffer arguments, slices, and nested views conflict when
+they share a device allocation. Multiple host threads can submit work on every backend.
+CUDA and OpenCL have two async streams per GPU and can overlap independent workloads
+when the device and driver support it. Overlap depends on the resources each
+kernel uses. ILGPU runs one kernel at a time per CPU accelerator.
 
 ### Launch a 2D workload
 
@@ -230,8 +283,9 @@ static void DoublePixel(int width, int height, ArrayView<int> input, ArrayView<i
 }
 
 var doublePixel = gpu.GenerateKernel(DoublePixel);
+var doubledPixels = new int[pixels.Length];
 doublePixel.Execute2D(width, height, width, height,
-    ArrayArgument.Input(pixels), ArrayArgument.Output(result));
+    ArrayArgument.Input(pixels), ArrayArgument.Output(doubledPixels));
 ```
 
 Both dimensions must be positive. In this example, the input and output each
@@ -254,8 +308,8 @@ Upload once when the same data is used by multiple launches, and download the re
 when the host needs it.
 
 ```csharp
-using var deviceA = gpu.Upload(a);
-using var deviceB = gpu.Upload(b);
+using var deviceA = gpu.Upload(left);
+using var deviceB = gpu.Upload(right);
 using var deviceResult = gpu.Allocate<float>(result.Length);
 
 add.Execute(result.Length, deviceA, deviceB, deviceResult);
@@ -266,9 +320,15 @@ float[] values = deviceResult.Download();
 its contents or `buffer.Download(destination)` to copy into an existing array. Both
 arrays must match the buffer length. A launch with a `GPUBuffer<T>` uses its existing
 device allocation and leaves the result there until you download it.
+On CUDA, each stream reuses pinned host staging for host-array arguments and
+buffer uploads. Read/write array arguments use the same staging for upload and
+copy-back. Each stream caches up to 128 MiB of pinned staging. Transfers that do
+not fit the cache use temporary staging that is released after the stream drains. On Windows and Linux, an explicit `GPUBuffer.Download` uses a
+blocking CUDA copy directly into the destination array.
 
-Use a buffer or its `View` with the `GPU` instance that created it. Keep that instance
-and its buffers alive through the launch, and dispose the buffers when finished.
+Use a buffer or its `View` with the `GPU` instance that created it. Buffer disposal
+closes the allocation to new Kernelium work, waits for accepted uses, and releases the
+buffer. Repeated disposal is safe.
 
 ## Architecture
 
@@ -299,7 +359,7 @@ Kernelium inherits the kernel restrictions of ILGPU. GPU kernels must be compati
 
 In particular:
 
-- Kernels must return `void`.
+- Kernels must be static methods or non-capturing lambdas that return `void`.
 - Results are written to GPU memory.
 - Managed objects and arbitrary .NET APIs cannot be used directly inside kernels.
 - Hardware capabilities may differ between backends.

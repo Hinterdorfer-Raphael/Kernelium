@@ -126,6 +126,8 @@ namespace Kernelium.Test
 			var kernel = gpu.GenerateKernel(TestHelper.Increment);
 			buffer.Dispose();
 
+			Assert.That(((IArrayView)buffer.NativeView).Buffer, Is.SameAs(((IArrayView)view).Buffer));
+
 			Assert.Throws<ObjectDisposedException>(() =>
 				kernel.Execute(new KernelConfig(1, 1), buffer));
 			Assert.Throws<ObjectDisposedException>(() =>

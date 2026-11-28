@@ -1,5 +1,6 @@
 ﻿using ILGPU;
 using ILGPU.Runtime;
+using Kernelium.Execution;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -27,7 +28,19 @@ namespace Kernelium.Memory
 			List<Action> copyBack,
 			params object[] parameters)
 		{
-			object[] result = new object[parameters.Length];
+			ArgumentNullException.ThrowIfNull(buffers);
+			ArgumentNullException.ThrowIfNull(copyBack);
+			ArgumentNullException.ThrowIfNull(parameters);
+			var result = new object[parameters.Length];
+			ConvertParameters(parameters, result, new CallerArrayTransfers(buffers, copyBack), validateViews: true);
+			return result;
+		}
+
+		internal void MarshalForLaunch(StreamWork work, object[] capturedParameters) =>
+			ConvertParameters(capturedParameters, capturedParameters, work, validateViews: false);
+
+		private void ConvertParameters(object[] parameters, object[] result, IArrayTransfers transfers, bool validateViews)
+		{
 
 			for (int i = 0; i < parameters.Length; i++)
 			{
@@ -40,7 +53,8 @@ namespace Kernelium.Memory
 				var arrayArgument = parameter as ArrayArgument;
 				if ((arrayArgument?.Data ?? parameter) is not Array array)
 				{
-					ValidateViews(parameter, i);
+					if (validateViews)
+						VisitViews(parameter, i, null);
 					result[i] = parameter;
 					continue;
 				}
@@ -53,13 +67,11 @@ namespace Kernelium.Memory
 				bool copyOut = arrayArgument is null || !arrayArgument.IsInput;
 				result[i] = marshalArrayMethod
 					.MakeGenericMethod(elementType)
-					.Invoke(this, new object[] { buffers, copyBack, array, copyIn, copyOut })!;
+					.Invoke(this, new object[] { transfers, array, copyIn, copyOut })!;
 			}
-
-			return result;
 		}
 
-		private void ValidateViews(object value, int parameterIndex)
+		private void VisitViews(object value, int parameterIndex, Action<MemoryBuffer>? visit)
 		{
 			if (value is IArrayView view)
 			{
@@ -71,6 +83,10 @@ namespace Kernelium.Memory
 					throw new ArgumentException(
 						$"Kernel parameter {parameterIndex} contains a view from a different accelerator.",
 						"parameters");
+				if (visit is null)
+					OperationScheduler.For(buffer).ThrowIfUnsafe();
+				else
+					visit(buffer);
 				return;
 			}
 
@@ -86,8 +102,31 @@ namespace Kernelium.Memory
 			foreach (var field in fields)
 			{
 				if (field.GetValue(value) is { } fieldValue)
-					ValidateViews(fieldValue, parameterIndex);
+					VisitViews(fieldValue, parameterIndex, visit);
 			}
+		}
+
+		internal MemoryBuffer[] Capture(object[] parameters, OperationScheduler.Claims claims)
+		{
+			var allocations = new HashSet<MemoryBuffer>(ReferenceEqualityComparer.Instance);
+			for (int i = 0; i < parameters.Length; i++)
+			{
+				object parameter = parameters[i];
+				ArgumentNullException.ThrowIfNull(parameter);
+				if (parameter is IGPUBuffer buffer)
+					parameter = parameters[i] = buffer.GetView();
+
+				if (parameter is ArrayArgument argument)
+					claims.Add(OperationScheduler.For(argument.Data), write: !argument.IsInput);
+				else if (parameter is Array array)
+					claims.Add(OperationScheduler.For(array), write: true);
+				else
+					VisitViews(parameter, i, allocation => allocations.Add(allocation));
+			}
+
+			foreach (var allocation in allocations)
+				claims.Add(OperationScheduler.For(allocation), write: true);
+			return allocations.ToArray();
 		}
 
 		private static bool MayContainView(Type type) =>
@@ -95,23 +134,24 @@ namespace Kernelium.Memory
 			(type.IsValueType && !type.IsPrimitive && !type.IsEnum);
 
 		private ArrayView<T> MarshalArray<T>(
-			List<IDisposable> buffers,
-			List<Action> copyBack,
-			T[] data,
-			bool copyIn,
-			bool copyOut) where T : unmanaged
+			IArrayTransfers transfers, T[] data, bool copyIn, bool copyOut) where T : unmanaged
 		{
 			var buffer = accelerator.Allocate1D<T>(data.Length);
-
-			buffers.Add(buffer);
-
-			if (copyIn)
-				buffer.CopyFromCPU(data);
-
-			if (copyOut)
-				copyBack.Add(() => buffer.CopyToCPU(data));
-
+			transfers.TransferArray(buffer, data, copyIn, copyOut);
 			return buffer.View;
+		}
+
+		private sealed class CallerArrayTransfers(List<IDisposable> buffers, List<Action> copyBack) : IArrayTransfers
+		{
+			public void TransferArray<T>(MemoryBuffer1D<T, Stride1D.Dense> buffer, T[] data,
+				bool copyIn, bool copyOut) where T : unmanaged
+			{
+				buffers.Add(buffer);
+				if (copyIn)
+					buffer.CopyFromCPU(data);
+				if (copyOut)
+					copyBack.Add(() => buffer.CopyToCPU(data));
+			}
 		}
 	}
 }
