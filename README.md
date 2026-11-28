@@ -10,10 +10,10 @@ Kernelium is MIT licensed and targets .NET 10.
 
 ## Install
 
-This README documents Kernelium 0.3.0. Install the package from NuGet:
+This README documents Kernelium 0.3.1. Install the package from NuGet:
 
 ```sh
-dotnet add package Kernelium --version 0.3.0
+dotnet add package Kernelium --version 0.3.1
 ```
 
 To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
@@ -80,15 +80,8 @@ At 4096², Kernelium CUDA completed Mandelbrot in 12.11 ms versus 333.79 ms
 for native-threaded C#. For 4096² vector addition split into two batches, CUDA
 async submission averaged 11.44 ms versus 14.43 ms for serial submission.
 The CUDA timings include output downloads. The run covered CUDA and CPU.
-[Full benchmark results](benchmarks/results/2026-11-28.md)
-
-The workspace project at `examples/Kernelium.Benchmarks` compares two serial
-launches, two async launches submitted together, and two async launches
-submitted from dedicated host threads. Run `dotnet run -c Release -- --filter "*Batches"`
-from that project directory for timings that include downloads. Use
-`--gpu-only` for the CUDA and GPU-backed OpenCL suite and
-`--cuda-async-throughput` to compare CUDA serial and async launches with data
-kept on the device.
+The benchmark harness was run from a separate local workspace.
+[Full benchmark results](https://github.com/Hinterdorfer-Raphael/Kernelium/blob/main/benchmarks/results/2026-11-28.md)
 
 ## API Documentation
 
@@ -263,6 +256,11 @@ they share a device allocation. Multiple host threads can submit work on every b
 CUDA and OpenCL have two async streams per GPU and can overlap independent workloads
 when the device and driver support it. Overlap depends on the resources each
 kernel uses. ILGPU runs one kernel at a time per CPU accelerator.
+
+On CUDA, each active stream can cache up to 128 MiB of pinned host staging
+memory on demand. The default stream and two async streams can cache up to
+384 MiB per GPU instance in total, with additional temporary staging possible
+when a transfer exceeds the available cache budget.
 
 ### Launch a 2D workload
 

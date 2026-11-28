@@ -1,3 +1,4 @@
+using Kernelium.Enums;
 using Kernelium.Execution;
 
 namespace Kernelium.Test;
@@ -5,6 +6,22 @@ namespace Kernelium.Test;
 [TestFixture]
 internal static class DeviceOperationsTests
 {
+	[Test]
+	public static void AsyncCpuWorkRejectsAnUnsafeDefaultStream()
+	{
+		using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
+		var operations = new DeviceOperations(gpu.Accelerator);
+		var defaultStream = operations.GetClaims(useDefaultStream: true).TakeAccess()
+			.Single(claim => claim.Value).Key;
+		defaultStream.UnsafeToUse = true;
+
+		var error = Assert.ThrowsAsync<InvalidOperationException>(() =>
+			operations.RunAsync(operations.GetClaims(useDefaultStream: false), [],
+				_ => Assert.Fail("Work reached an unsafe stream.")));
+
+		Assert.That(error!.Message, Does.Contain("could not establish stream completion"));
+	}
+
 	[TestCase(true)]
 	[TestCase(false)]
 	public static void FailedFinalDrainPreservesRetainedWork(bool hasRetainedWork)

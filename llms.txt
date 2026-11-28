@@ -4,7 +4,7 @@
 
 ## Install and check the version
 
-- This file documents Kernelium 0.3.0. Install it with `dotnet add package Kernelium --version 0.3.0`. To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
+- This file documents Kernelium 0.3.1. Install it with `dotnet add package Kernelium --version 0.3.1`. To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
 
 ## Quickstart
 
@@ -73,7 +73,7 @@ await Task.WhenAll(
 
 ## Benchmarks
 
-- The workspace project at `examples/Kernelium.Benchmarks` measures serial, async, and dedicated-thread async submission of two batches with the same readbacks. From the project directory, run `dotnet run -c Release -- --filter "*Batches"`. Use `--gpu-only` for the CUDA and GPU-backed OpenCL suite, or `--cuda-async-throughput` to compare CUDA serial and async execution with device-resident data. The November 28 release report covers 72 cases, including CPU and CUDA batch submission with output readback and synchronous comparisons against native C# and raw ILGPU. OpenCL was outside the scope of this run. [Benchmark results](https://github.com/Hinterdorfer-Raphael/Kernelium/blob/main/benchmarks/results/2026-11-28.md)
+- The November 28 report covers 72 cases, including serial and async CPU and CUDA batch submission with output readback and synchronous comparisons against native C# and raw ILGPU. The benchmark harness was run from a separate local workspace. OpenCL was outside the scope of this run. [Benchmark results](https://github.com/Hinterdorfer-Raphael/Kernelium/blob/main/benchmarks/results/2026-11-28.md)
 
 ## Documentation
 

@@ -39,7 +39,7 @@ internal sealed class DeviceOperations
 	{
 		var claims = new OperationScheduler.Claims();
 		claims.Add(Lifetime, write: false);
-		if (useDefaultStream)
+		if (useDefaultStream || isCpu)
 			claims.Add(defaultStream, write: true);
 		return claims;
 	}
