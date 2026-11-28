@@ -68,6 +68,8 @@ Use `DeviceIndex` to select a device when requesting an explicit backend.
 
 For coding agents generating an integration, the [NuGet readme](https://www.nuget.org/packages/Kernelium#readme) includes the complete quickstart. The package also ships `llms.txt`, a compact reference to the same APIs and resource rules.
 
+See the [benchmark results](benchmarks/results/2026-11-28.md) for measurements against native C# and raw ILGPU on a Ryzen 7 5700G and RTX 4060 Ti.
+
 ## API Documentation
 
 ### GPU
