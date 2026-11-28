@@ -69,6 +69,45 @@ namespace Kernelium.Test
 			}
 		}
 
+		[TestCase(19, 23)]
+		[TestCase(1, 17)]
+		[TestCase(17, 1)]
+		public static void Execute2DCoversEveryCoordinate(int width, int height)
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(DoublePixel);
+			int[] input = Enumerable.Range(1, width * height).ToArray();
+			int[] output = new int[input.Length];
+
+			kernel.Execute2D(width, height, width, height,
+				ArrayArgument.Input(input), ArrayArgument.Output(output));
+
+			Assert.That(output, Is.EqualTo(input.Select(value => value * 2)));
+		}
+
+		[TestCase(0, 8, "width")]
+		[TestCase(8, -1, "height")]
+		public static void Execute2DRejectsNonPositiveDimensions(int width, int height, string parameter)
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			var kernel = gpu.GenerateKernel(DoublePixel, precompile: false);
+
+			var error = Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute2D(width, height));
+
+			Assert.That(error!.ParamName, Is.EqualTo(parameter));
+		}
+
+		private static void DoublePixel(int width, int height, ArrayView<int> input, ArrayView<int> output)
+		{
+			int x = Grid.GlobalIndex.X;
+			int y = Grid.GlobalIndex.Y;
+			if (x < width && y < height)
+			{
+				int offset = y * width + x;
+				output[offset] = input[offset] * 2;
+			}
+		}
+
 		[TestCase(1)]
 		[TestCase(10)]
 		[TestCase(32)]

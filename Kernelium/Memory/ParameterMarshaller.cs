@@ -53,6 +53,8 @@ namespace Kernelium.Memory
 							"Only one-dimensional arrays are supported."
 						);
 
+					bool copyIn = arrayArgument is null || arrayArgument.IsInput;
+					bool copyOut = arrayArgument is null || !arrayArgument.IsInput;
 					result[i] = marshalArrayMethod
 						.MakeGenericMethod(type)
 						.Invoke(this, new object[]
@@ -60,8 +62,8 @@ namespace Kernelium.Memory
 							buffers,
 							copyBack,
 							array,
-							arrayArgument is null || arrayArgument.IsInput,
-							arrayArgument is null || !arrayArgument.IsInput
+							copyIn,
+							copyOut
 						})!;
 				}
 				else
@@ -76,7 +78,9 @@ namespace Kernelium.Memory
 		private ArrayView<T> MarshalArray<T>(
 			List<IDisposable> buffers,
 			List<Action> copyBack,
-			T[] data, bool copyIn, bool copyOut) where T : unmanaged
+			T[] data,
+			bool copyIn,
+			bool copyOut) where T : unmanaged
 		{
 			var buffer = accelerator.Allocate1D<T>(data.Length);
 

@@ -61,6 +61,7 @@ Use `DeviceIndex` to select a device when requesting an explicit backend.
 | Run a one-off calculation | `kernel.Execute(workItems, input, output)` |
 | Keep data on the device | `gpu.Upload(input)`, `gpu.Allocate<T>(length)` |
 | Retrieve results | `buffer.Download()` or `buffer.Download(destination)` |
+| Launch over a 2D extent | `kernel.Execute2D(width, height, ...)` |
 | Set launch dimensions | `kernel.Execute(new KernelConfig(blocks, threadsPerBlock), ...)` |
 
 For coding agents generating an integration, the [NuGet readme](https://www.nuget.org/packages/Kernelium#readme) includes the complete quickstart. The package also ships `llms.txt`, a compact reference to the same APIs and resource rules.
@@ -169,6 +170,33 @@ add.Execute(result.Length,
 the host array and downloads the result after a successful launch. The output
 has unspecified initial contents, so the kernel should write every element
 before download. Pass the plain array when the kernel needs both transfers.
+
+### Launch a 2D workload
+
+Call `Execute2D(width, height, ...)` to let Kernelium choose a group shape
+and round up each grid dimension. Pass any dimensions the kernel needs as
+ordinary arguments. This example doubles every pixel in a flat row-major image.
+
+```csharp
+static void DoublePixel(int width, int height, ArrayView<int> input, ArrayView<int> output)
+{
+    int x = Grid.GlobalIndex.X;
+    int y = Grid.GlobalIndex.Y;
+    if (x < width && y < height)
+    {
+        int offset = y * width + x;
+        output[offset] = input[offset] * 2;
+    }
+}
+
+var doublePixel = gpu.GenerateKernel(DoublePixel);
+doublePixel.Execute2D(width, height, width, height,
+    ArrayArgument.Input(pixels), ArrayArgument.Output(result));
+```
+
+Both dimensions must be positive. In this example, the input and output each
+contain `width * height` elements. Guard both coordinates because the launch
+can extend past the last pixel.
 
 ### Launch dimensions
 

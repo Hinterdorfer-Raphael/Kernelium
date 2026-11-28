@@ -9,6 +9,7 @@ Use `HardwareType.Cpu` for examples that need to work without a GPU.
 - Create an accelerator with `using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });`.
 - Define a static `void` kernel that accepts ILGPU `ArrayView<T>` parameters and writes into an output view. Use `Grid.GlobalIndex.X` and guard the index against the logical length because launches can round up.
 - Compile it with `var kernel = gpu.GenerateKernel(MyKernel);` and call `kernel.Execute(workItems, ...)`. Compilation is eager by default. Kernel execution is synchronous.
+- Use `kernel.Execute2D(width, height, ...)` for automatic 2D launch sizing. In the kernel, guard `Grid.GlobalIndex.X` and `.Y` before indexing a flat row-major array with `y * width + x`. Pass any dimensions the kernel needs as separate arguments.
 - Passing host arrays allocates a temporary device buffer per array argument, uploads each array, and copies each array back on success. Use `ArrayArgument.Input(array)` or `ArrayArgument.Output(array)` to skip one transfer. Fully initialize output-only arrays in the kernel.
 - To reuse allocations, use `gpu.Upload(input)` and `gpu.Allocate<T>(length)`, pass the returned buffers to `Execute`, and call `output.Download()` when the host needs the result. Dispose buffers before their owning GPU.
 - Keep kernel code within ILGPU's supported subset of C#. Managed objects and arbitrary .NET APIs belong on the host.

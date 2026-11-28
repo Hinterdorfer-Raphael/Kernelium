@@ -79,6 +79,43 @@ namespace Kernelium.Execution
 				parameters
 			);
 		}
+		public void Execute2D(
+			Delegate kernel,
+			int width,
+			int height,
+			params object[] parameters)
+		{
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+
+			const int tileSize = 16;
+			int groupSize = accelerator.EstimateGroupSize(compiler.GetOrCompile(kernel));
+			var maxGroup = accelerator.MaxGroupSize;
+			var maxGrid = accelerator.MaxGridSize;
+
+			int columns = Math.Min(width, Math.Min(tileSize, maxGroup.X));
+			int rows = Math.Min(height, Math.Min(tileSize, maxGroup.Y));
+			columns = Math.Min(columns, groupSize);
+			rows = Math.Min(rows, groupSize / columns);
+
+			var group = new Index2D(columns, rows);
+			var grid = new Index2D(
+				GetBlockCount(width, columns, maxGrid.X, nameof(width)),
+				GetBlockCount(height, rows, maxGrid.Y, nameof(height))
+			);
+			Execute(kernel, new KernelConfig(grid, group), parameters);
+		}
+
+		private static int GetBlockCount(int length, int groupSize, int gridLimit, string parameterName)
+		{
+			int groups = (int)((length + (long)groupSize - 1) / groupSize);
+			if (groups > gridLimit || (long)groups * groupSize - 1 > int.MaxValue)
+				throw new ArgumentOutOfRangeException(parameterName, length,
+					"The workload exceeds the device grid limit with the selected group size.");
+
+			return groups;
+		}
+
 		public void ExecuteOnDevice(
 			Delegate kernel,
 			KernelConfig config)

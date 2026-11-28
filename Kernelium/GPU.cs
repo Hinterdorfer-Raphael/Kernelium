@@ -72,6 +72,14 @@ namespace Kernelium
 		{
 			executor.Execute(kernel, workItems, parameters);
 		}
+		internal void Execute2D(
+			Delegate kernel,
+			int width,
+			int height,
+			params object[] parameters)
+		{
+			executor.Execute2D(kernel, width, height, parameters);
+		}
 		internal void ExecuteOnDevice(
 			Delegate kernel,
 			KernelConfig config)
