@@ -11,7 +11,7 @@ Kernelium is in preview and is MIT licensed. The package targets .NET 10.
 ## Install
 
 ```sh
-dotnet add package Kernelium --version 0.1.0-preview.1
+dotnet add package Kernelium --version 0.2.0-preview.1
 ```
 
 ## Quickstart

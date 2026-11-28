@@ -4,8 +4,7 @@
 
 ## Install and check the version
 
-- `dotnet add package Kernelium --version 0.1.0-preview.1` installs the first public preview.
-- The quickstart and reusable buffers below work with that preview. `ArrayArgument.Input`, `ArrayArgument.Output`, `Execute2D`, `GPU.Device`, and `GPU.Accelerator` were added after `0.1.0-preview.1`. Check the referenced package version before using them.
+- `dotnet add package Kernelium --version 0.2.0-preview.1` installs the current preview with the APIs documented below.
 
 ## Quickstart
 
