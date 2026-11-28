@@ -19,6 +19,17 @@ namespace Kernelium.Test
 		}
 
 		[Test]
+		public static void BothKernelEntryPointsRejectMulticastDelegates()
+		{
+			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			Action<ArrayView<int>> kernel = TestHelper.Increment;
+			kernel += TestHelper.Square;
+
+			Assert.Throws<ArgumentException>(() => new Kernel(gpu, kernel));
+			Assert.Throws<ArgumentException>(() => gpu.GenerateKernel(kernel));
+		}
+
+		[Test]
 		public static void ExecuteKernelWithoutParameters()
 		{
 			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });

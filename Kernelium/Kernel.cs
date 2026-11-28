@@ -1,4 +1,5 @@
 ﻿using ILGPU;
+using Kernelium.Compilation;
 
 namespace Kernelium
 {
@@ -9,6 +10,8 @@ namespace Kernelium
 		public bool IsCompiled => GPU.IsCompiled(Method);
 		public Kernel(GPU gpu, Delegate method)
 		{
+			ArgumentNullException.ThrowIfNull(gpu);
+			KernelCompiler.ValidateKernel(method);
 			GPU = gpu;
 			Method = method;
 		}

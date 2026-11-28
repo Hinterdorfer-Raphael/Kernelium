@@ -29,26 +29,33 @@ namespace Kernelium
 		public GPU(GPUConfiguration? config = null)
 		{
 			context = Context.CreateDefault();
-			config ??= new GPUConfiguration();
-			accelerator = config.HardwareType switch
+			try
 			{
-				HardwareType.Cuda =>context.CreateCudaAccelerator(config.DeviceIndex),
-				HardwareType.OpenCL =>context.CreateCLAccelerator(config.DeviceIndex),
-				HardwareType.Cpu =>context.CreateCPUAccelerator(config.DeviceIndex),
-				HardwareType.Auto =>context.GetPreferredDevice(false).CreateAccelerator(context),
-				_ => throw new NotSupportedException()
-			};
-			compiler = new KernelCompiler(accelerator);
-			marshaller = new ParameterMarshaller(accelerator);
-			executor = new KernelExecutor(
-				accelerator,
-				compiler,
-				marshaller
-			);
+				config ??= new GPUConfiguration();
+				accelerator = config.HardwareType switch
+				{
+					HardwareType.Cuda => context.CreateCudaAccelerator(config.DeviceIndex),
+					HardwareType.OpenCL => context.CreateCLAccelerator(config.DeviceIndex),
+					HardwareType.Cpu => context.CreateCPUAccelerator(config.DeviceIndex),
+					HardwareType.Auto => context.GetPreferredDevice(false).CreateAccelerator(context),
+					_ => throw new NotSupportedException()
+				};
+				compiler = new KernelCompiler(accelerator);
+				marshaller = new ParameterMarshaller(accelerator);
+				executor = new KernelExecutor(
+					accelerator,
+					compiler,
+					marshaller
+				);
+			}
+			catch
+			{
+				DisposeAcceleratorAndContext();
+				throw;
+			}
 		}
 		public Kernel GenerateKernel(Delegate kernel, bool precompile = true)
 		{
-			KernelCompiler.ValidateKernel(kernel);
 			var instance = new Kernel(this, kernel);
 			if (precompile)
 				instance.Compile();
@@ -138,10 +145,34 @@ namespace Kernelium
 		}
 		public void Dispose()
 		{
-			accelerator.Synchronize();
-			compiler.Clear();
-			accelerator.Dispose();
-			context.Dispose();
+			try
+			{
+				if (!accelerator.IsDisposed)
+					accelerator.Synchronize();
+			}
+			finally
+			{
+				try
+				{
+					compiler.Clear();
+				}
+				finally
+				{
+					DisposeAcceleratorAndContext();
+				}
+			}
+		}
+
+		private void DisposeAcceleratorAndContext()
+		{
+			try
+			{
+				accelerator?.Dispose();
+			}
+			finally
+			{
+				context.Dispose();
+			}
 		}
 	}
 }
