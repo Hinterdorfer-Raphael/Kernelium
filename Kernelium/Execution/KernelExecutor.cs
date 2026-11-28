@@ -10,145 +10,74 @@ namespace Kernelium.Execution
 		private readonly Accelerator accelerator;
 		private readonly KernelCompiler compiler;
 		private readonly ParameterMarshaller marshaller;
+		private readonly DeviceOperations operations;
+
+		internal LaunchSizing Sizing { get; }
+
 		public KernelExecutor(
 			Accelerator accelerator,
 			KernelCompiler compiler,
-			ParameterMarshaller marshaller)
+			ParameterMarshaller marshaller,
+			DeviceOperations operations)
 		{
 			this.accelerator = accelerator;
 			this.compiler = compiler;
 			this.marshaller = marshaller;
+			this.operations = operations;
+			Sizing = new LaunchSizing(accelerator);
 		}
-		public void Execute(Delegate kernel, KernelConfig config, params object[] parameters)
+		internal void Execute(Delegate kernel, Func<ILGPU.Runtime.Kernel, KernelConfig> getConfig, object[] parameters)
 		{
-			ValidateArguments(kernel, parameters);
-			Launch(compiler.GetOrCompile(kernel), config, parameters);
+			var (captured, claims, allocations) = Capture(kernel, parameters, useDefaultStream: true);
+			operations.Run(claims, allocations, work =>
+			{
+				Launch(kernel, getConfig, captured, work);
+				return true;
+			});
 		}
 
-		public void Execute(
-			Delegate kernel,
-			int workItems,
-			params object[] parameters)
+		internal async Task ExecuteAsync(Delegate kernel, Func<ILGPU.Runtime.Kernel, KernelConfig> getConfig, object[] parameters)
 		{
-			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workItems);
-			ValidateArguments(kernel, parameters);
+			var (captured, claims, allocations) = Capture(kernel, parameters, useDefaultStream: false);
+			await operations.RunAsync(claims, allocations, work => Launch(kernel, getConfig, captured, work))
+				.ConfigureAwait(false);
+		}
 
+		private (object[] Parameters, OperationScheduler.Claims Claims, MemoryBuffer[] Allocations) Capture(
+			Delegate kernel, object[] parameters, bool useDefaultStream)
+		{
+			ValidateArguments(kernel, parameters);
+			// Always capture into a real object array. A covariant params array
+			// can reject the views that replace its original entries.
+			var captured = new object[parameters.Length];
+			parameters.CopyTo(captured, 0);
+			var claims = operations.GetClaims(useDefaultStream);
+			return (captured, claims, marshaller.Capture(captured, claims));
+		}
+
+		private void Launch(Delegate kernel, Func<ILGPU.Runtime.Kernel, KernelConfig> getConfig,
+			object[] parameters, StreamWork work)
+		{
 			var compiled = compiler.GetOrCompile(kernel);
-			int threads = accelerator.EstimateGroupSize(compiled);
-			int blocks = DivideRoundUp(workItems, threads);
-			Launch(compiled, new KernelConfig(blocks, threads), parameters);
-		}
-		public void Execute2D(
-			Delegate kernel,
-			int width,
-			int height,
-			params object[] parameters)
-		{
-			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
-			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-			ValidateArguments(kernel, parameters);
+			var config = getConfig(compiled);
+			Sizing.ValidateCpuLaunchSize(config);
+			marshaller.MarshalForLaunch(work, parameters);
+			// CUDA's parameterless wrapper has one unused argument.
+			if (parameters.Length == 0 && accelerator.AcceleratorType == AcceleratorType.Cuda &&
+				compiled.NumParameters == 1)
+				parameters = new object[] { 0 };
 
-			const int tileSize = 16;
-			var compiled = compiler.GetOrCompile(kernel);
-			int maxGroupSize = accelerator.MaxNumThreadsPerGroup;
-			if (compiled.Specialization.MaxNumThreadsPerGroup is int kernelLimit)
-				maxGroupSize = Math.Min(maxGroupSize, kernelLimit);
-			int preferredGroupSize = Math.Min(accelerator.EstimateGroupSize(compiled), maxGroupSize);
-			// On OpenCL this query returns a per-kernel limit.
+			work.KeepAlive(compiled);
 			if (accelerator.AcceleratorType == AcceleratorType.OpenCL)
-				maxGroupSize = preferredGroupSize;
-
-			var maxGroup = accelerator.MaxGroupSize;
-			var maxGrid = accelerator.MaxGridSize;
-
-			int minimumColumns = DivideRoundUp(width, maxGrid.X);
-			int minimumRows = DivideRoundUp(height, maxGrid.Y);
-			if (minimumColumns > Math.Min(maxGroup.X, maxGroupSize))
-				throw new ArgumentOutOfRangeException(nameof(width), width, "The workload exceeds the device grid limit.");
-			if (minimumRows > Math.Min(maxGroup.Y, maxGroupSize / minimumColumns))
-				throw new ArgumentOutOfRangeException(nameof(height), height, "The workload exceeds the device grid limit.");
-
-			int minimumGroupSize = minimumColumns * minimumRows;
-			int groupSize = minimumGroupSize > preferredGroupSize ? maxGroupSize : preferredGroupSize;
-			int preferredColumns = Math.Min(width, Math.Min(tileSize, maxGroup.X));
-			int preferredRows = Math.Min(height, Math.Min(tileSize, maxGroup.Y));
-			int columns = Math.Clamp(preferredColumns, minimumColumns, groupSize / minimumRows);
-			int rows = Math.Clamp(preferredRows, minimumRows, groupSize / columns);
-
-			var group = new Index2D(columns, rows);
-			var grid = new Index2D(
-				GetBlockCount(width, columns, maxGrid.X, nameof(width)),
-				GetBlockCount(height, rows, maxGrid.Y, nameof(height))
-			);
-			Launch(compiled, new KernelConfig(grid, group), parameters);
-		}
-
-		private void Launch(
-			ILGPU.Runtime.Kernel compiled,
-			KernelConfig config,
-			object[] parameters)
-		{
-			ValidateCpuLaunchSize(config);
-			List<IDisposable> buffers = new();
-			List<Action> copyBack = new();
-			try
 			{
-				object[] gpuParameters =
-					marshaller.ConvertParameters(
-						buffers,
-						copyBack,
-						parameters
-					);
-				// CUDA's parameterless wrapper has one unused argument.
-				if (gpuParameters.Length == 0 && accelerator.AcceleratorType == AcceleratorType.Cuda &&
-					compiled.NumParameters == 1)
-					gpuParameters = new object[] { 0 };
-
-				compiled.Launch(accelerator.DefaultStream, config, gpuParameters);
-				accelerator.Synchronize();
-				foreach (var copy in copyBack)
-					copy();
+				// OpenCL keeps mutable argument bindings on the compiled kernel itself.
+				lock (compiled)
+					compiled.Launch(work.Stream, config, parameters);
 			}
-			finally
+			else
 			{
-				try
-				{
-					accelerator.Synchronize();
-				}
-				finally
-				{
-					foreach (var buffer in buffers)
-						buffer.Dispose();
-				}
+				compiled.Launch(work.Stream, config, parameters);
 			}
-		}
-
-		private static int GetBlockCount(int length, int groupSize, int gridLimit, string parameterName)
-		{
-			int groups = DivideRoundUp(length, groupSize);
-			if (groups > gridLimit || (long)groups * groupSize - 1 > int.MaxValue)
-				throw new ArgumentOutOfRangeException(parameterName, length,
-					"The workload exceeds the device grid limit with the selected group size.");
-
-			return groups;
-		}
-
-		private static int DivideRoundUp(int length, int divisor) =>
-			(int)((length + (long)divisor - 1) / divisor);
-
-		private void ValidateCpuLaunchSize(KernelConfig config)
-		{
-			if (accelerator.AcceleratorType != AcceleratorType.CPU || !config.IsValid)
-				return;
-
-			long width = (long)config.GridDim.X * config.GroupDim.X;
-			long height = (long)config.GridDim.Y * config.GroupDim.Y;
-			long depth = (long)config.GridDim.Z * config.GroupDim.Z;
-
-			// ILGPU's CPU launcher flattens the padded extent into a 32-bit index.
-			if (width > int.MaxValue / height || width * height > int.MaxValue / depth)
-				throw new ArgumentOutOfRangeException(nameof(config),
-					"A CPU launch cannot exceed Int32.MaxValue threads after rounding to whole groups.");
 		}
 
 		private static void ValidateArguments(Delegate kernel, object[] parameters)

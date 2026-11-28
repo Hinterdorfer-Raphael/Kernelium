@@ -18,6 +18,7 @@ namespace Kernelium
 		private readonly KernelCompiler compiler;
 		private readonly KernelExecutor executor;
 		private readonly ParameterMarshaller marshaller;
+		private readonly DeviceOperations operations;
 
 		/// <summary>Information and capabilities for the selected device.</summary>
 		public Device Device => accelerator.Device;
@@ -40,12 +41,14 @@ namespace Kernelium
 					HardwareType.Auto => context.GetPreferredDevice(false).CreateAccelerator(context),
 					_ => throw new NotSupportedException()
 				};
+				operations = new DeviceOperations(accelerator);
 				compiler = new KernelCompiler(accelerator);
 				marshaller = new ParameterMarshaller(accelerator);
 				executor = new KernelExecutor(
 					accelerator,
 					compiler,
-					marshaller
+					marshaller,
+					operations
 				);
 			}
 			catch
@@ -63,7 +66,7 @@ namespace Kernelium
 		}
 		internal ILGPU.Runtime.Kernel GetOrCompile(Delegate kernel)
 		{
-			return compiler.GetOrCompile(kernel);
+			return operations.UseAccelerator(() => compiler.GetOrCompile(kernel));
 		}
 		public bool IsCompiled(Delegate kernel)
 		{
@@ -73,28 +76,40 @@ namespace Kernelium
 		{
 			compiler.Clear();
 		}
-		internal void Execute(
-			Delegate kernel,
-			KernelConfig config,
-			params object[] parameters)
+		internal void Execute(Delegate kernel, KernelConfig config, object[] parameters) =>
+			executor.Execute(kernel, _ => config, parameters);
+
+		internal void Execute(Delegate kernel, int workItems, object[] parameters)
 		{
-			executor.Execute(kernel, config, parameters);
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workItems);
+			executor.Execute(kernel, compiled => executor.Sizing.For1D(compiled, workItems), parameters);
 		}
-		internal void Execute(
-			Delegate kernel,
-			int workItems,
-			params object[] parameters)
+
+		internal void Execute2D(Delegate kernel, int width, int height, object[] parameters)
 		{
-			executor.Execute(kernel, workItems, parameters);
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+			executor.Execute(kernel, compiled => executor.Sizing.For2D(compiled, width, height), parameters);
 		}
-		internal void Execute2D(
-			Delegate kernel,
-			int width,
-			int height,
-			params object[] parameters)
+
+		internal Task ExecuteAsync(Delegate kernel, KernelConfig config, object[] parameters) =>
+			executor.ExecuteAsync(kernel, _ => config, parameters);
+
+		internal async Task ExecuteAsync(Delegate kernel, int workItems, object[] parameters)
 		{
-			executor.Execute2D(kernel, width, height, parameters);
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workItems);
+			await executor.ExecuteAsync(kernel, compiled => executor.Sizing.For1D(compiled, workItems), parameters)
+				.ConfigureAwait(false);
 		}
+
+		internal async Task Execute2DAsync(Delegate kernel, int width, int height, object[] parameters)
+		{
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+			await executor.ExecuteAsync(kernel, compiled => executor.Sizing.For2D(compiled, width, height), parameters)
+				.ConfigureAwait(false);
+		}
+
 		public object[] ConvertParameters(
 			List<IDisposable> buffers,
 			List<Action> copyBack,
@@ -107,55 +122,45 @@ namespace Kernelium
 			);
 		}
 		/// <summary>Allocates a device buffer initialized to zero.</summary>
-		public GPUBuffer<T> Allocate<T>(int length) where T : unmanaged
-		{
-			var buffer = new GPUBuffer<T>(accelerator, length);
-			try
-			{
-				buffer.View.MemSetToZero();
-				accelerator.DefaultStream.Synchronize();
-				return buffer;
-			}
-			catch
-			{
-				buffer.Dispose();
-				throw;
-			}
-		}
+		public GPUBuffer<T> Allocate<T>(int length) where T : unmanaged =>
+			CreateBuffer<T>(length, null);
+
 		public GPUBuffer<T> Upload<T>(T[] data) where T : unmanaged
 		{
 			ArgumentNullException.ThrowIfNull(data);
-			var buffer = new GPUBuffer<T>(accelerator, data.Length);
-			try
-			{
-				buffer.Upload(data);
-				return buffer;
-			}
-			catch
-			{
-				buffer.Dispose();
-				throw;
-			}
+			return CreateBuffer(data.Length, data);
 		}
-		public void Dispose()
+
+		private GPUBuffer<T> CreateBuffer<T>(int length, T[]? data) where T : unmanaged
+		{
+			var claims = operations.GetClaims(useDefaultStream: true);
+			if (data is not null)
+				claims.Add(OperationScheduler.For(data), write: false);
+
+			return operations.Run(claims, [], work =>
+			{
+				var buffer = new GPUBuffer<T>(accelerator, operations, length);
+				// Ownership transfers to the caller only once stream work has completed.
+				work.OwnUntilSuccess(buffer.Allocation);
+				if (data is null)
+					buffer.NativeView.MemSetToZero(work.Stream);
+				else
+					work.Upload(buffer.NativeView, data);
+				return buffer;
+			});
+		}
+
+		public void Dispose() => operations.Dispose(() =>
 		{
 			try
 			{
-				if (!accelerator.IsDisposed)
-					accelerator.Synchronize();
+				compiler.Clear();
 			}
 			finally
 			{
-				try
-				{
-					compiler.Clear();
-				}
-				finally
-				{
-					DisposeAcceleratorAndContext();
-				}
+				DisposeAcceleratorAndContext();
 			}
-		}
+		});
 
 		private void DisposeAcceleratorAndContext()
 		{

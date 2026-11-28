@@ -4,11 +4,11 @@
 
 ## Install and check the version
 
-- `dotnet add package Kernelium --version 0.2.0-preview.1` installs the current preview with the APIs documented below.
+- This file documents Kernelium 0.3.0. Install it with `dotnet add package Kernelium --version 0.3.0`. To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
 
 ## Quickstart
 
-Use this as `Program.cs` in a .NET 10 console app. The CPU backend runs without a GPU.
+Use this as `Program.cs` in a .NET 10 console app. Use the CPU backend for development and debugging on machines without a GPU.
 
 ```csharp
 using ILGPU;
@@ -38,19 +38,42 @@ static void DoubleValues(ArrayView<int> input, ArrayView<int> output)
 - `GenerateKernel` compiles eagerly by default. Use `precompile: false` to defer compilation. `Execute` returns after the kernel and any copy-back complete.
 - `kernel.Execute(count, ...)` sizes a 1D launch. `kernel.Execute2D(width, height, ...)` sizes a 2D launch. Pass dimensions again as kernel arguments if the kernel needs them, for example `kernel.Execute2D(width, height, width, height, input, output)`.
 - Launches may round up to a full group. Guard each global index against the logical extent. For a flat row-major image, guard both `x` and `y` before indexing with `y * width + x`.
-- Use the `KernelConfig` overload for explicit grid and group dimensions. Kernel methods use ILGPU's supported subset of C# and write results through `ArrayView<T>`.
+- Use the `KernelConfig` overload for explicit grid and group dimensions. Kernels must be static methods or non-capturing lambdas that return `void`. Use ILGPU's supported subset of C# and write results through `ArrayView<T>`.
+- For a parameterless CUDA kernel, use a named static method with the ILGPU 1.5.3 compatibility wrapper.
+
+## Async execution
+
+- Call `kernel.ExecuteAsync(workItems, ...)`, `kernel.ExecuteAsync(config, ...)`, or `kernel.Execute2DAsync(width, height, ...)`. The returned task reports execution errors and completes successfully after the kernel, host copy-back, and temporary resource cleanup.
+- Keep borrowed host inputs stable through task completion. You can read and share input-only arrays. Leave writable arrays untouched until every pending use completes. Passing the same array in multiple argument positions creates a separate device allocation for each position.
+- Kernelium orders conflicting synchronous and async operations, including buffer uploads and downloads, by submission. Host arrays conflict by reference when either use writes, including across GPU instances. Device buffers, slices, and views nested in structs conflict by backing allocation.
+- Multiple host threads can submit work on every backend. CUDA and OpenCL use two async streams per GPU and may overlap independent workloads. ILGPU runs one kernel at a time per CPU accelerator.
+
+Using the quickstart kernel and stable input:
+
+```csharp
+var first = new int[input.Length];
+var second = new int[input.Length];
+await Task.WhenAll(
+    kernel.ExecuteAsync(first.Length, ArrayArgument.Input(input), ArrayArgument.Output(first)),
+    kernel.ExecuteAsync(second.Length, ArrayArgument.Input(input), ArrayArgument.Output(second)));
+```
 
 ## Transfers and resource ownership
 
 - A plain `T[]` gets a temporary device buffer, an upload, and a copy-back on success. With `ArrayArgument.Input(array)` only the upload happens. With `ArrayArgument.Output(array)` only the copy-back happens, so the kernel needs to initialize the entire output.
-- For repeated launches, use `using var source = gpu.Upload(input);` and `using var destination = gpu.Allocate<int>(output.Length);`. Pass both buffers to `Execute` and call `destination.Download(output)` when the host needs the result.
-- Use buffers with the GPU that created them and dispose them before that GPU. Keep intermediate results on the device across launches to avoid repeated allocations and transfers.
+- For repeated launches, use `using var source = gpu.Upload(input);` and `using var destination = gpu.Allocate<int>(output.Length);`. Pass both buffers to `Execute` or `ExecuteAsync` and call `destination.Download(output)` when the host needs the result.
+- On CUDA, each stream reuses pinned host staging for array arguments and buffer uploads. A read/write argument uses the same region for both directions. Each stream caches up to 128 MiB of pinned staging. Transfers that exceed the available cache use temporary staging. On Windows and Linux, explicit buffer downloads copy directly into the destination array.
+- Use buffers with the GPU that created them. Keep intermediate results on the device across launches and download explicitly. Buffer and GPU disposal reject new operations, drain accepted operations including queued uses, and release resources. Repeated disposal is safe. If a driver failure leaves retained work with unknown completion at teardown, disposal throws and preserves the affected resources until process exit.
 
 ## ILGPU interop
 
 - `gpu.Device` reports the actual selected backend and device name, along with memory size, grid and group limits, and backend capabilities.
 - `gpu.Accelerator` is the underlying ILGPU accelerator. The `GPU` instance owns it. Dispose any buffers and streams you create before disposing `GPU`.
-- Pass compatible ILGPU views from the same accelerator to Kernelium. Kernelium launches on the default stream. Synchronize dependent work submitted to a custom stream before launching a Kernelium kernel that uses its results.
+- Pass compatible ILGPU views from the same accelerator to Kernelium. Synchronous operations use and wait for the default stream. For direct ILGPU work and the low-level `ConvertParameters` API, coordinate cross-stream dependencies and resource lifetimes yourself.
+
+## Benchmarks
+
+- The workspace project at `examples/Kernelium.Benchmarks` measures serial, async, and dedicated-thread async submission of two batches with the same readbacks. From the project directory, run `dotnet run -c Release -- --filter "*Batches"`. Use `--gpu-only` for the CUDA and GPU-backed OpenCL suite, or `--cuda-async-throughput` to compare CUDA serial and async execution with device-resident data. The November 28 release report covers 72 cases, including CPU and CUDA batch submission with output readback and synchronous comparisons against native C# and raw ILGPU. OpenCL was outside the scope of this run. [Benchmark results](https://github.com/Hinterdorfer-Raphael/Kernelium/blob/main/benchmarks/results/2026-11-28.md)
 
 ## Documentation
 
