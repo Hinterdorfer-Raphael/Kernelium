@@ -14,6 +14,10 @@ namespace Kernelium
 		}
 
 		/// <summary>Uploads the array and leaves its host contents unchanged after execution.</summary>
+		/// <typeparam name="T">The unmanaged element type.</typeparam>
+		/// <param name="array">The host source array. Keep it available until execution completes.</param>
+		/// <returns>An argument for an array-view parameter.</returns>
+		/// <exception cref="ArgumentNullException"><paramref name="array"/> is null.</exception>
 		public static ArrayArgument Input<T>(T[] array) where T : unmanaged =>
 			new(array, isInput: true);
 
@@ -21,6 +25,10 @@ namespace Kernelium
 		/// Downloads the result into the array after execution. The kernel must
 		/// initialize every element because the original contents are not uploaded.
 		/// </summary>
+		/// <typeparam name="T">The unmanaged element type.</typeparam>
+		/// <param name="array">The host destination array. Keep it available until execution completes.</param>
+		/// <returns>An argument for an array-view parameter.</returns>
+		/// <exception cref="ArgumentNullException"><paramref name="array"/> is null.</exception>
 		public static ArrayArgument Output<T>(T[] array) where T : unmanaged =>
 			new(array, isInput: false);
 	}

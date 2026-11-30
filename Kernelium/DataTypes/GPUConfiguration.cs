@@ -1,13 +1,25 @@
-﻿using Kernelium.Enums;
-using System;
-using System.Collections.Generic;
-using System.Text;
+using Kernelium.Enums;
 
-namespace Kernelium.DataTypes
+namespace Kernelium.DataTypes;
+
+/// <summary>Configures device selection, CUDA staging, and diagnostics for a GPU instance.</summary>
+public class GPUConfiguration
 {
-	public class GPUConfiguration
-	{
-		public HardwareType HardwareType { get; set; } = HardwareType.Auto;
-		public int DeviceIndex { get; set; } = 0;
-	}
+	/// <summary>The backend to use. The default is automatic device selection.</summary>
+	public ComputeBackend ComputeBackend { get; set; } = ComputeBackend.Auto;
+
+	/// <summary>Index within the explicitly selected backend. Auto selects its own device.</summary>
+	public int DeviceIndex { get; set; }
+
+	/// <summary>Total CUDA pinned staging cache budget in bytes for this GPU. Zero disables caching.</summary>
+	/// <remarks>The default is 128 MiB, allocated on demand and shared across streams. Transfers can use temporary pinned memory beyond the cache budget.</remarks>
+	public long CudaPinnedStagingCacheBytes { get; set; } = 128L * 1024 * 1024;
+
+	/// <summary>Optional callback invoked after a kernel execution completes or fails.</summary>
+	/// <remarks>Calls can overlap when operations are concurrent. Kernelium ignores exceptions thrown by the callback.</remarks>
+	public Action<KernelExecutionInfo>? ExecutionDiagnostics { get; set; }
+
+	/// <summary>Optional callback for explicit buffer uploads and downloads.</summary>
+	/// <remarks>Calls can overlap when operations are concurrent. Kernelium ignores exceptions thrown by the callback.</remarks>
+	public Action<BufferTransferInfo>? BufferTransferDiagnostics { get; set; }
 }

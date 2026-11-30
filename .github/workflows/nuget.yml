@@ -4,7 +4,8 @@ on:
   pull_request:
   push:
     branches:
-      - '**'
+      - main
+      - develop
     tags:
       - 'v*'
 
@@ -15,8 +16,17 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Require release commit on main
+        if: github.ref_type == 'tag'
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Release tags must point to a commit on main."
+            exit 1
+          fi
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - name: Resolve package version
@@ -30,7 +40,15 @@ jobs:
             echo "::error::Expected a release tag such as v0.2.0-preview.1 or v0.2.0."
             exit 1
           fi
-          echo "package=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then
+            echo "package=$version" >> "$GITHUB_OUTPUT"
+          else
+            project_version=$(dotnet msbuild Kernelium/Kernelium.csproj -p:Configuration=Release -getProperty:PackageVersion)
+            if [[ "$version" != "$project_version" ]]; then
+              echo "::error::Stable tag $TAG must match the project package version $project_version."
+              exit 1
+            fi
+          fi
       - run: dotnet restore Kernelium.slnx
       - name: Run tests
         run: dotnet test Kernelium.slnx -c Release --no-restore
@@ -44,7 +62,7 @@ jobs:
           fi
           dotnet pack Kernelium/Kernelium.csproj -c Release --no-restore \
             --output artifacts "${pack_args[@]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: nuget-packages
           path: artifacts/
@@ -57,10 +75,10 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: nuget-packages
           path: artifacts

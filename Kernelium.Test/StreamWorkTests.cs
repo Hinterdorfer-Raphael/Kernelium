@@ -11,10 +11,9 @@ internal static class StreamWorkTests
 	[Test]
 	public static void FailedStreamDrainRetainsResourcesAndPreventsReuse()
 	{
-		using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
 		using var stream = new FailingStream(gpu.Accelerator);
 		using var buffer = gpu.Allocate<int>(1);
-		var viewBeforeFailure = buffer.View;
 		var retained = new ConcurrentBag<object>();
 		var temporary = new TrackingResource();
 		var work = new StreamWork(stream, retained, [buffer.Allocation]);
@@ -28,14 +27,12 @@ internal static class StreamWorkTests
 		Assert.That(retained, Does.Contain(buffer.Allocation));
 		Assert.Throws<InvalidOperationException>(() => buffer.Download());
 		Assert.Throws<InvalidOperationException>(() => _ = buffer.View);
-		Assert.Throws<InvalidOperationException>(() => gpu.ConvertParameters([], [], buffer));
-		Assert.Throws<InvalidOperationException>(() => gpu.ConvertParameters([], [], viewBeforeFailure));
 	}
 
 	[Test]
 	public static void ReportsOperationFailureAlongsideDrainFailure()
 	{
-		using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
 		using var stream = new FailingStream(gpu.Accelerator);
 		var work = new StreamWork(stream, new ConcurrentBag<object>(), []);
 		var operationError = new ArgumentException("Launch failed.");
@@ -50,7 +47,7 @@ internal static class StreamWorkTests
 	[Test]
 	public static void ReportsOperationFailureAlongsideCleanupFailure()
 	{
-		using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
 		var work = new StreamWork(gpu.Accelerator.DefaultStream, new ConcurrentBag<object>(), []);
 		var operationError = new ArgumentException("Launch failed.");
 		var cleanupError = new InvalidOperationException("Cleanup failed.");

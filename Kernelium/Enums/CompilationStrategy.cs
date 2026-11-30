@@ -1,13 +1,14 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
+namespace Kernelium.Enums;
 
-namespace Kernelium.Enums
+/// <summary>Controls when a kernel is compiled on its accelerator.</summary>
+public enum CompilationStrategy
 {
-	public enum CompilationStrategy
-	{
-		Eager,
-		Lazy,
-		Manual
-	}
+	/// <summary>Compile during kernel creation.</summary>
+	Eager,
+
+	/// <summary>Compile on the first launch or an explicit call to Compile.</summary>
+	Lazy,
+
+	/// <summary>Launch only when a compiled kernel is already in the GPU cache.</summary>
+	Manual
 }

@@ -44,7 +44,7 @@ internal sealed class CudaStaging : AcceleratorObject
 
 // A stream owns this pool until it drains. Each operation starts at index zero
 // and rents a distinct region for each argument before enqueueing its transfers.
-internal sealed class CudaStagingPool(Accelerator accelerator, long byteBudget = 128L * 1024 * 1024)
+internal sealed class CudaStagingPool(Accelerator accelerator, long byteBudget)
 {
 	private readonly List<CudaStaging?> regions = new();
 	private long cachedBytes;

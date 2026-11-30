@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using ILGPU;
 using ILGPU.Runtime;
-using Kernelium.Memory;
 
 namespace Kernelium.Execution;
 
@@ -10,7 +9,7 @@ internal sealed class StreamWork(
 	AcceleratorStream stream,
 	ConcurrentBag<object> retained,
 	MemoryBuffer[] allocations,
-	CudaStagingPool? cudaStaging = null) : IArrayTransfers
+	CudaStagingPool? cudaStaging = null)
 {
 	private readonly List<IDisposable> temporary = new();
 	private readonly List<object> held = new();
@@ -21,6 +20,9 @@ internal sealed class StreamWork(
 
 	internal AcceleratorStream Stream => stream;
 	internal bool Retired { get; private set; }
+	internal bool MeasureTransfers { get; set; }
+	internal long UploadBytes { get; private set; }
+	internal long DownloadBytes { get; private set; }
 	internal void Own(IDisposable resource) => temporary.Add(resource);
 
 	internal void KeepAlive(object resource) => held.Add(resource);
@@ -50,10 +52,19 @@ internal sealed class StreamWork(
 		}
 	}
 
-	void IArrayTransfers.TransferArray<T>(MemoryBuffer1D<T, Stride1D.Dense> buffer, T[] data, bool copyIn, bool copyOut)
+	internal void TransferArray<T>(MemoryBuffer1D<T, Stride1D.Dense> buffer, T[] data, bool copyIn, bool copyOut)
+		where T : unmanaged
 	{
 		Own(buffer);
 		ArrayView<T> view = buffer.View;
+		if (MeasureTransfers)
+		{
+			long bytes = CudaStaging.ByteCount<T>(data.Length);
+			if (copyIn)
+				UploadBytes += bytes;
+			if (copyOut)
+				DownloadBytes += bytes;
+		}
 		if (data.Length == 0)
 			return;
 

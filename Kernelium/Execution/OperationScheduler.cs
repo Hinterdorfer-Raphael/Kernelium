@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace Kernelium.Execution;
 
@@ -11,7 +12,8 @@ internal static class OperationScheduler
 	{
 		internal Task? Writer;
 		internal readonly HashSet<Task> Readers = new();
-		internal TaskCompletionSource? CloseCompletion;
+		// Store the outcome so a failed close can be replayed without an unobserved task fault.
+		internal TaskCompletionSource<ExceptionDispatchInfo?>? CloseCompletion;
 		internal volatile bool UnsafeToUse;
 
 		internal void ThrowIfUnsafe()
@@ -122,15 +124,16 @@ internal static class OperationScheduler
 
 	internal static void Close(Resource resource, Action release, Resource? owner = null)
 	{
-		Task wait;
-		TaskCompletionSource? closeCompletion = null;
+		Task wait = Task.CompletedTask;
+		TaskCompletionSource<ExceptionDispatchInfo?>? closeCompletion = null;
+		Task<ExceptionDispatchInfo?>? priorClose = null;
 		Reservation? ownerUse = null;
 		Action? releaseAfterWait = null;
 		lock (admission)
 		{
 			if (resource.CloseCompletion is { } existing)
 			{
-				wait = existing.Task;
+				priorClose = existing.Task;
 			}
 			else
 			{
@@ -139,7 +142,7 @@ internal static class OperationScheduler
 				wait = Task.WhenAll(resource.Readers.Append(resource.Writer ?? Task.CompletedTask));
 				if (owner?.CloseCompletion is { } ownerClosed)
 				{
-					wait = Task.WhenAll(wait, ownerClosed.Task);
+					priorClose = ownerClosed.Task;
 					releaseAfterWait = null;
 				}
 				else if (owner is not null)
@@ -149,15 +152,22 @@ internal static class OperationScheduler
 			}
 		}
 
+		ExceptionDispatchInfo? failure = null;
 		try
 		{
 			wait.GetAwaiter().GetResult();
+			priorClose?.GetAwaiter().GetResult()?.Throw();
 			releaseAfterWait?.Invoke();
+		}
+		catch (Exception error) when (closeCompletion is not null)
+		{
+			failure = ExceptionDispatchInfo.Capture(error);
+			throw;
 		}
 		finally
 		{
 			ownerUse?.Dispose();
-			closeCompletion?.SetResult();
+			closeCompletion?.SetResult(failure);
 		}
 	}
 }

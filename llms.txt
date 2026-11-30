@@ -4,7 +4,7 @@
 
 ## Install and check the version
 
-- This file documents Kernelium 0.3.1. Install it with `dotnet add package Kernelium --version 0.3.1`. To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
+- This file documents Kernelium 1.0.0. Install it with `dotnet add package Kernelium --version 1.0.0`. To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
 
 ## Quickstart
 
@@ -15,8 +15,8 @@ using ILGPU;
 using Kernelium;
 using Kernelium.Enums;
 
-using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
-var kernel = gpu.GenerateKernel(DoubleValues);
+using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
+var kernel = gpu.CreateKernel(DoubleValues);
 
 int[] input = [1, 2, 3];
 var output = new int[input.Length];
@@ -34,9 +34,10 @@ static void DoubleValues(ArrayView<int> input, ArrayView<int> output)
 
 ## Launches and device selection
 
-- Set `HardwareType.Cuda` for a CUDA-capable NVIDIA device, `HardwareType.OpenCL` for a compatible OpenCL runtime, or `HardwareType.Auto` for ILGPU's preferred available device. `DeviceIndex` selects a device for an explicit backend.
-- `GenerateKernel` compiles eagerly by default. Use `precompile: false` to defer compilation. `Execute` returns after the kernel and any copy-back complete.
-- `kernel.Execute(count, ...)` sizes a 1D launch. `kernel.Execute2D(width, height, ...)` sizes a 2D launch. Pass dimensions again as kernel arguments if the kernel needs them, for example `kernel.Execute2D(width, height, width, height, input, output)`.
+- Set `ComputeBackend.Cuda` for a CUDA-capable NVIDIA device, `ComputeBackend.OpenCL` for a compatible OpenCL runtime, or `ComputeBackend.Auto` for ILGPU's preferred available device. `DeviceIndex` selects a device for an explicit backend.
+- An explicit backend requires the corresponding runtime and device. GPU construction throws if the backend or device is unavailable.
+- `CreateKernel` compiles eagerly by default. Both kernel factories accept `CompilationStrategy`. `Eager` compiles at creation, `Lazy` compiles on the first launch, and `Manual` requires a compiled cache entry before launch. Use `Compile()` to populate that entry. `Execute` returns after the kernel and any copy-back complete.
+- `kernel.Execute(count, ...)` sizes a 1D launch. `kernel.Execute2D(width, height, ...)` sizes a 2D launch. The work-item count, width, and height must be positive. Pass dimensions again as kernel arguments if the kernel needs them, for example `kernel.Execute2D(width, height, width, height, input, output)`.
 - Launches may round up to a full group. Guard each global index against the logical extent. For a flat row-major image, guard both `x` and `y` before indexing with `y * width + x`.
 - Use the `KernelConfig` overload for explicit grid and group dimensions. Kernels must be static methods or non-capturing lambdas that return `void`. Use ILGPU's supported subset of C# and write results through `ArrayView<T>`.
 - For a parameterless CUDA kernel, use a named static method with the ILGPU 1.5.3 compatibility wrapper.
@@ -60,20 +61,28 @@ await Task.WhenAll(
 
 ## Transfers and resource ownership
 
-- A plain `T[]` gets a temporary device buffer, an upload, and a copy-back on success. With `ArrayArgument.Input(array)` only the upload happens. With `ArrayArgument.Output(array)` only the copy-back happens, so the kernel needs to initialize the entire output.
+- Host-array arguments must be one-dimensional `T[]` arrays with unmanaged elements. Flatten 2D data before passing it. A plain `T[]` gets a temporary device buffer, an upload, and a copy-back on success. With `ArrayArgument.Input(array)` only the upload happens. With `ArrayArgument.Output(array)` only the copy-back happens, so the kernel needs to initialize the entire output.
 - For repeated launches, use `using var source = gpu.Upload(input);` and `using var destination = gpu.Allocate<int>(output.Length);`. Pass both buffers to `Execute` or `ExecuteAsync` and call `destination.Download(output)` when the host needs the result.
-- On CUDA, each stream reuses pinned host staging for array arguments and buffer uploads. A read/write argument uses the same region for both directions. Each stream caches up to 128 MiB of pinned staging. Transfers that exceed the available cache use temporary staging. On Windows and Linux, explicit buffer downloads copy directly into the destination array.
+- On CUDA, `GPUConfiguration.CudaPinnedStagingCacheBytes` defaults to 128 MiB total, shared among the default stream and two async streams. Set it to `0` to disable caching. Transfers that exceed the available cache use temporary pinned staging. On Windows and Linux, explicit buffer downloads copy directly into the destination array.
 - Use buffers with the GPU that created them. Keep intermediate results on the device across launches and download explicitly. Buffer and GPU disposal reject new operations, drain accepted operations including queued uses, and release resources. Repeated disposal is safe. If a driver failure leaves retained work with unknown completion at teardown, disposal throws and preserves the affected resources until process exit.
+
+## Typed launches and diagnostics
+
+- For a typed kernel whose first parameter is `Index2D`, use `Execute2D(extent, ...)` or `Execute2DAsync(extent, ...)` to size the launch and pass the same extent into the kernel.
+
+- Use `gpu.CreateTypedKernel<T1, T2, ...>(Method)` for zero to six kernel parameters. To infer the types, first assign the method group to a local variable. The typed launch checks count and types at compile time. Pass scalars and views directly. Use `KernelArgument.Input`, `Output`, or `ReadWrite` for host arrays and `KernelArgument.Buffer` for a device buffer.
+- Set `GPUConfiguration.ExecutionDiagnostics` to receive a `KernelExecutionInfo` report after each launch attempt, including invalid extents and arguments. Reports include the selected backend and device, resolved launch dimensions when available, requested host-array transfer bytes, host elapsed time, and any exception. Use `KernelName` for readable local function names. Callbacks may run concurrently.
+- Set `GPUConfiguration.BufferTransferDiagnostics` to observe explicit buffer uploads and downloads. Reports include direction, requested bytes, device, host elapsed time, and any exception.
 
 ## ILGPU interop
 
 - `gpu.Device` reports the actual selected backend and device name, along with memory size, grid and group limits, and backend capabilities.
 - `gpu.Accelerator` is the underlying ILGPU accelerator. The `GPU` instance owns it. Dispose any buffers and streams you create before disposing `GPU`.
-- Pass compatible ILGPU views from the same accelerator to Kernelium. Synchronous operations use and wait for the default stream. For direct ILGPU work and the low-level `ConvertParameters` API, coordinate cross-stream dependencies and resource lifetimes yourself.
+- Pass compatible ILGPU views from the same accelerator to Kernelium. Synchronous operations use and wait for the default stream. For direct ILGPU launches, coordinate cross-stream dependencies and keep the GPU and any buffers or views alive until the work completes.
 
 ## Benchmarks
 
-- The November 28 report covers 72 cases, including serial and async CPU and CUDA batch submission with output readback and synchronous comparisons against native C# and raw ILGPU. The benchmark harness was run from a separate local workspace. OpenCL was outside the scope of this run. [Benchmark results](https://github.com/Hinterdorfer-Raphael/Kernelium/blob/main/benchmarks/results/2026-11-28.md)
+- The November 28, 2026 Kernelium 0.3.0 report covers 72 cases, including serial and async CPU and CUDA batch submission with output readback and synchronous comparisons against native C# and raw ILGPU. The benchmark harness was run from a separate local workspace. OpenCL was outside the scope of this run. [Benchmark results](https://github.com/Hinterdorfer-Raphael/Kernelium/blob/main/benchmarks/results/2026-11-28.md)
 
 ## Documentation
 

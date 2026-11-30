@@ -10,6 +10,10 @@ namespace Kernelium.Memory
 	{
 		private readonly Accelerator accelerator;
 		private static readonly ConditionalWeakTable<Type, FieldInfo[]> viewFields = new();
+		private static readonly ConditionalWeakTable<Type, ArrayMarshaller> arrayMarshallers = new();
+
+		private delegate object ArrayMarshaller(ParameterMarshaller marshaller, StreamWork work,
+			Array data, bool copyIn, bool copyOut);
 
 		private static readonly MethodInfo marshalArrayMethod =
 			typeof(ParameterMarshaller).GetMethod(
@@ -23,55 +27,27 @@ namespace Kernelium.Memory
 			this.accelerator = accelerator;
 		}
 
-		public object[] ConvertParameters(
-			List<IDisposable> buffers,
-			List<Action> copyBack,
-			params object[] parameters)
+		internal void MarshalForLaunch(StreamWork work, object[] parameters)
 		{
-			ArgumentNullException.ThrowIfNull(buffers);
-			ArgumentNullException.ThrowIfNull(copyBack);
-			ArgumentNullException.ThrowIfNull(parameters);
-			var result = new object[parameters.Length];
-			ConvertParameters(parameters, result, new CallerArrayTransfers(buffers, copyBack), validateViews: true);
-			return result;
-		}
-
-		internal void MarshalForLaunch(StreamWork work, object[] capturedParameters) =>
-			ConvertParameters(capturedParameters, capturedParameters, work, validateViews: false);
-
-		private void ConvertParameters(object[] parameters, object[] result, IArrayTransfers transfers, bool validateViews)
-		{
-
 			for (int i = 0; i < parameters.Length; i++)
 			{
 				object parameter = parameters[i];
 
-				ArgumentNullException.ThrowIfNull(parameter);
-				if (parameter is IGPUBuffer gpuBuffer)
-					parameter = gpuBuffer.GetView();
-
 				var arrayArgument = parameter as ArrayArgument;
 				if ((arrayArgument?.Data ?? parameter) is not Array array)
-				{
-					if (validateViews)
-						VisitViews(parameter, i, null);
-					result[i] = parameter;
 					continue;
-				}
 
 				Type elementType = array.GetType().GetElementType()!;
-				if (array.GetType() != elementType.MakeArrayType())
-					throw new NotSupportedException("Only one-dimensional arrays are supported.");
 
 				bool copyIn = arrayArgument is null || arrayArgument.IsInput;
 				bool copyOut = arrayArgument is null || !arrayArgument.IsInput;
-				result[i] = marshalArrayMethod
-					.MakeGenericMethod(elementType)
-					.Invoke(this, new object[] { transfers, array, copyIn, copyOut })!;
+				var marshal = arrayMarshallers.GetValue(elementType, static type =>
+					marshalArrayMethod.MakeGenericMethod(type).CreateDelegate<ArrayMarshaller>());
+				parameters[i] = marshal(this, work, array, copyIn, copyOut);
 			}
 		}
 
-		private void VisitViews(object value, int parameterIndex, Action<MemoryBuffer>? visit)
+		private void VisitViews(object value, int parameterIndex, Action<MemoryBuffer> visit)
 		{
 			if (value is IArrayView view)
 			{
@@ -83,10 +59,7 @@ namespace Kernelium.Memory
 					throw new ArgumentException(
 						$"Kernel parameter {parameterIndex} contains a view from a different accelerator.",
 						"parameters");
-				if (visit is null)
-					OperationScheduler.For(buffer).ThrowIfUnsafe();
-				else
-					visit(buffer);
+				visit(buffer);
 				return;
 			}
 
@@ -133,25 +106,12 @@ namespace Kernelium.Memory
 			typeof(IArrayView).IsAssignableFrom(type) ||
 			(type.IsValueType && !type.IsPrimitive && !type.IsEnum);
 
-		private ArrayView<T> MarshalArray<T>(
-			IArrayTransfers transfers, T[] data, bool copyIn, bool copyOut) where T : unmanaged
+		private object MarshalArray<T>(
+			StreamWork work, Array data, bool copyIn, bool copyOut) where T : unmanaged
 		{
 			var buffer = accelerator.Allocate1D<T>(data.Length);
-			transfers.TransferArray(buffer, data, copyIn, copyOut);
-			return buffer.View;
-		}
-
-		private sealed class CallerArrayTransfers(List<IDisposable> buffers, List<Action> copyBack) : IArrayTransfers
-		{
-			public void TransferArray<T>(MemoryBuffer1D<T, Stride1D.Dense> buffer, T[] data,
-				bool copyIn, bool copyOut) where T : unmanaged
-			{
-				buffers.Add(buffer);
-				if (copyIn)
-					buffer.CopyFromCPU(data);
-				if (copyOut)
-					copyBack.Add(() => buffer.CopyToCPU(data));
-			}
+			work.TransferArray(buffer, (T[])data, copyIn, copyOut);
+			return (ArrayView<T>)buffer.View;
 		}
 	}
 }

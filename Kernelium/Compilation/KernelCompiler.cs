@@ -29,6 +29,16 @@ namespace Kernelium.Compilation
 				return compiled;
 			}
 		}
+		internal ILGPU.Runtime.Kernel GetCompiled(Delegate kernel)
+		{
+			lock (cacheLock)
+			{
+				if (kernelCache.TryGetValue(kernel.Method, out var compiled))
+					return compiled;
+
+				throw new InvalidOperationException("This kernel uses manual compilation. Call Compile() before launching it.");
+			}
+		}
 		public bool IsCompiled(Delegate kernel)
 		{
 			lock (cacheLock)

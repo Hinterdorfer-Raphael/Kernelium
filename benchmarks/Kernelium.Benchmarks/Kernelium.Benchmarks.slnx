@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="../../Kernelium/Kernelium.csproj" />
+  <Project Path="Kernelium.Benchmarks.csproj" />
+</Solution>

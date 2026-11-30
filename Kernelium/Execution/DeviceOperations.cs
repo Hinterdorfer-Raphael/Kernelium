@@ -1,4 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using Kernelium.DataTypes;
+using Kernelium.Enums;
 using ILGPU.Runtime;
 
 namespace Kernelium.Execution;
@@ -9,30 +13,45 @@ internal sealed class DeviceOperations
 	// accelerator and its retained resources rooted until process exit.
 	private static readonly ConcurrentBag<DeviceOperations> undrainedDevices = new();
 
-	private sealed class Slot
+	private sealed class Slot(long stagingBudget)
 	{
 		internal AcceleratorStream? Stream;
 		internal CudaStagingPool? Staging;
+		internal long StagingBudget = stagingBudget;
 	}
 
 	private readonly Accelerator accelerator;
 	private readonly bool isCpu;
+	private readonly Action<BufferTransferInfo>? transferDiagnostics;
+	internal ComputeBackend Backend { get; }
+	internal string DeviceName { get; }
 	private readonly OperationScheduler.Resource defaultStream = new();
 	private readonly ConcurrentQueue<Slot> slots = new();
 	private readonly SemaphoreSlim available;
 	private readonly ConcurrentBag<object> retained = new();
-	private readonly Slot defaultSlot = new();
+	private readonly Slot defaultSlot;
 
 	internal OperationScheduler.Resource Lifetime { get; } = new();
 
-	internal DeviceOperations(Accelerator accelerator)
+	internal DeviceOperations(Accelerator accelerator, long cudaStagingBudget = 0,
+		Action<BufferTransferInfo>? transferDiagnostics = null)
 	{
 		this.accelerator = accelerator;
+		this.transferDiagnostics = transferDiagnostics;
+		Backend = accelerator.AcceleratorType switch
+		{
+			AcceleratorType.Cuda => ComputeBackend.Cuda,
+			AcceleratorType.OpenCL => ComputeBackend.OpenCL,
+			_ => ComputeBackend.Cpu
+		};
+		DeviceName = accelerator.Device.Name;
 		isCpu = accelerator.AcceleratorType == AcceleratorType.CPU;
 		int count = isCpu ? 1 : 2;
 		available = new(count, count);
+		long perStreamBudget = cudaStagingBudget / (count + 1);
+		defaultSlot = new Slot(perStreamBudget + cudaStagingBudget % (count + 1));
 		for (int i = 0; i < count; i++)
-			slots.Enqueue(new Slot());
+			slots.Enqueue(new Slot(perStreamBudget));
 	}
 
 	internal OperationScheduler.Claims GetClaims(bool useDefaultStream)
@@ -107,8 +126,8 @@ internal sealed class DeviceOperations
 	private T RunOnStream<T>(Slot slot, AcceleratorStream stream, MemoryBuffer[] allocations,
 		Func<StreamWork, T> action, Action retire)
 	{
-		if (accelerator.AcceleratorType == AcceleratorType.Cuda)
-			slot.Staging ??= new CudaStagingPool(accelerator);
+		if (slot.StagingBudget > 0 && accelerator.AcceleratorType == AcceleratorType.Cuda)
+			slot.Staging ??= new CudaStagingPool(accelerator, slot.StagingBudget);
 		var work = new StreamWork(stream, retained, allocations, slot.Staging);
 		try
 		{
@@ -125,8 +144,41 @@ internal sealed class DeviceOperations
 				{
 					retained.Add(staging);
 					slot.Staging = null;
+					// The retained pool still counts toward the device budget.
+					slot.StagingBudget = 0;
 				}
 				retire();
+			}
+		}
+	}
+
+	internal TResult ObserveTransfer<T, TResult>(int length, bool upload, Func<TResult> transfer)
+		where T : unmanaged
+	{
+		if (transferDiagnostics is null)
+			return transfer();
+
+		long started = Stopwatch.GetTimestamp();
+		Exception? error = null;
+		try
+		{
+			return transfer();
+		}
+		catch (Exception failure)
+		{
+			error = failure;
+			throw;
+		}
+		finally
+		{
+			try
+			{
+				transferDiagnostics(new BufferTransferInfo(Backend, DeviceName, upload,
+					(long)length * Unsafe.SizeOf<T>(), Stopwatch.GetElapsedTime(started), error));
+			}
+			catch (Exception)
+			{
+				// Diagnostic observers cannot change the result of a transfer.
 			}
 		}
 	}
@@ -134,8 +186,14 @@ internal sealed class DeviceOperations
 	internal T UseAccelerator<T>(Func<T> action)
 	{
 		using var reservation = OperationScheduler.Reserve(GetClaims(useDefaultStream: false));
+		reservation.Predecessors.GetAwaiter().GetResult();
+		reservation.CheckResources();
+		using var binding = accelerator.BindScoped();
 		return action();
 	}
+
+	internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(
+		OperationScheduler.IsClosed(Lifetime) || accelerator.IsDisposed, nameof(GPU));
 
 	internal void Dispose(Action tearDown)
 	{

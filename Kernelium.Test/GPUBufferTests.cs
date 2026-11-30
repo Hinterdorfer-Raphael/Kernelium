@@ -6,7 +6,7 @@ namespace Kernelium.Test
 	[TestFixture]
 	public static class GPUBufferTests
 	{
-		private static GPU CreateGpu() => new(new() { HardwareType = HardwareType.Cpu });
+		private static GPU CreateGpu() => new(new() { ComputeBackend = ComputeBackend.Cpu });
 
 		[Test]
 		public static void AllocateReturnsZeroedBufferOfRequestedLength()
@@ -78,8 +78,8 @@ namespace Kernelium.Test
 		public static void BufferPersistsAcrossKernelExecutions()
 		{
 			using var gpu = CreateGpu();
-			var increment = gpu.GenerateKernel(TestHelper.Increment);
-			var copy = gpu.GenerateKernel(TestHelper.Copy<int>);
+			var increment = gpu.CreateKernel(TestHelper.Increment);
+			var copy = gpu.CreateKernel(TestHelper.Copy<int>);
 			int[] source = { 1, 2, 3 };
 			using var buffer = gpu.Upload(source);
 			var destination = new int[source.Length];
@@ -123,7 +123,7 @@ namespace Kernelium.Test
 			using var gpu = CreateGpu();
 			using var buffer = gpu.Allocate<int>(1);
 			var view = buffer.View;
-			var kernel = gpu.GenerateKernel(TestHelper.Increment);
+			var kernel = gpu.CreateKernel(TestHelper.Increment);
 			buffer.Dispose();
 
 			Assert.That(((IArrayView)buffer.NativeView).Buffer, Is.SameAs(((IArrayView)view).Buffer));
@@ -141,7 +141,7 @@ namespace Kernelium.Test
 			using var gpu = CreateGpu();
 			using var otherGpu = CreateGpu();
 			using var buffer = otherGpu.Upload(new[] { 1 });
-			var kernel = gpu.GenerateKernel(TestHelper.Increment);
+			var kernel = gpu.CreateKernel(TestHelper.Increment);
 
 			Assert.Throws<ArgumentException>(() =>
 				kernel.Execute(new KernelConfig(1, 1), useView ? (object)buffer.View : buffer));
@@ -155,7 +155,7 @@ namespace Kernelium.Test
 			using var otherGpu = CreateGpu();
 			using var local = gpu.Upload(new[] { 3 });
 			using var foreign = otherGpu.Upload(new[] { 7 });
-			var kernel = gpu.GenerateKernel(IncrementNestedView);
+			var kernel = gpu.CreateKernel(IncrementNestedView);
 			var argument = new NestedView(new BufferView(local.View));
 
 			kernel.Execute(1, argument);
