@@ -1,6 +1,7 @@
 ﻿using ILGPU;
 using ILGPU.Runtime;
 using ILGPU.Runtime.Cuda;
+using Kernelium.Enums;
 
 namespace Kernelium.Test
 {
@@ -158,7 +159,7 @@ namespace Kernelium.Test
 		public static void Execute2DRejectsNonPositiveDimensions(int width, int height, string parameter)
 		{
 			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
-			var kernel = gpu.CreateKernel(DoublePixel, precompile: false);
+			var kernel = gpu.CreateKernel(DoublePixel, CompilationStrategy.Lazy);
 
 			var error = Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute2D(width, height));
 
@@ -509,7 +510,7 @@ namespace Kernelium.Test
 
 			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<int>,
-				precompile: false);
+				CompilationStrategy.Lazy);
 
 			int[] data = new int[32];
 

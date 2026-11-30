@@ -22,14 +22,7 @@ To build against the checkout, add a project reference to `Kernelium/Kernelium.c
 
 This is Kernelium's first stable release. It includes synchronous and asynchronous
 launches, automatic 1D and 2D launch sizing, explicit host-array transfer
-directions, and reusable device buffers. For 1.0.0, use
-`gpu.CreateKernel(...)` and `ComputeBackend = ComputeBackend.Cpu` in place of
-the preview names `GenerateKernel` and `HardwareType`. The preview names
-remain available as obsolete aliases.
-
-If you used `GPU.ConvertParameters` in a preview, pass arguments directly to
-`Execute` or `ExecuteAsync` for Kernelium-managed transfers. For direct ILGPU
-launches, pass device views such as `GPUBuffer<T>.View` to the ILGPU launcher.
+directions, and reusable device buffers.
 
 Use `CreateTypedKernel` for compile-time argument checks,
 `GPUConfiguration.CudaPinnedStagingCacheBytes` to tune CUDA staging, and
@@ -175,8 +168,7 @@ kernel.Compile();
 ```
 
 A manual launch throws if the cache has no compiled entry for the method.
-Call `Compile()` again after clearing the cache. Existing
-`precompile: false` calls are equivalent to `CompilationStrategy.Lazy`.
+Call `Compile()` again after clearing the cache.
 
 On CUDA, define a parameterless kernel as a named static method. A
 parameterless lambda may compile to an instance method, which is unsupported

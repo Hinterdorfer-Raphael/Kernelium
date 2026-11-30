@@ -13,7 +13,7 @@ public static class AsyncKernelExecution
 	{
 		using var gpu = CreateCpu();
 		var copy = gpu.CreateKernel(CopyAndClear);
-		var increment = gpu.CreateKernel(TestHelper.Increment, precompile: false);
+		var increment = gpu.CreateKernel(TestHelper.Increment, CompilationStrategy.Lazy);
 		int[] source = [2, 3, 4];
 		int[] output = new int[source.Length];
 		int[] readWrite = [5, 6, 7];
@@ -106,7 +106,7 @@ public static class AsyncKernelExecution
 	public static async Task ConcurrentHostSubmissionsCompleteOnOneCpuAccelerator()
 	{
 		using var gpu = CreateCpu();
-		var increment = gpu.CreateKernel(TestHelper.Increment, precompile: false);
+		var increment = gpu.CreateKernel(TestHelper.Increment, CompilationStrategy.Lazy);
 		int[] shared = new int[13];
 		var independent = Enumerable.Range(0, 16).Select(value => new[] { value }).ToArray();
 		var submissions = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

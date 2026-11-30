@@ -8,14 +8,6 @@ public class GPUConfiguration
 	/// <summary>The backend to use. The default is automatic device selection.</summary>
 	public ComputeBackend ComputeBackend { get; set; } = ComputeBackend.Auto;
 
-	/// <summary>Compatibility alias for <see cref="ComputeBackend"/>.</summary>
-	[Obsolete("Use ComputeBackend instead.")]
-	public HardwareType HardwareType
-	{
-		get => (HardwareType)ComputeBackend;
-		set => ComputeBackend = (ComputeBackend)value;
-	}
-
 	/// <summary>Index within the explicitly selected backend. Auto selects its own device.</summary>
 	public int DeviceIndex { get; set; }
 

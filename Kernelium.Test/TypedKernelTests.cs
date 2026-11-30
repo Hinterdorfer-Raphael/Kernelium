@@ -74,7 +74,7 @@ internal static class TypedKernelTests
 	public static async Task TypedLaunchesAcceptScalarsAndArrayAdapters()
 	{
 		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
-		var kernel = gpu.CreateTypedKernel<int, ArrayView<int>, ArrayView<int>>(Add, precompile: false);
+		var kernel = gpu.CreateTypedKernel<int, ArrayView<int>, ArrayView<int>>(Add, CompilationStrategy.Lazy);
 		int[] input = [1, 2, 3];
 		int[] result = new int[input.Length];
 
@@ -113,7 +113,7 @@ internal static class TypedKernelTests
 			ComputeBackend = ComputeBackend.Cpu,
 			ExecutionDiagnostics = info => report = info
 		});
-		var kernel = gpu.CreateTypedKernel<string>(UnusedReference, precompile: false);
+		var kernel = gpu.CreateTypedKernel<string>(UnusedReference, CompilationStrategy.Lazy);
 
 		Task execution = kernel.ExecuteAsync(1, default);
 		var error = Assert.ThrowsAsync<ArgumentNullException>(() => execution);
@@ -135,7 +135,7 @@ internal static class TypedKernelTests
 				throw new InvalidOperationException("Observer failure.");
 			}
 		});
-		var kernel = gpu.CreateKernel(Add, precompile: false);
+		var kernel = gpu.CreateKernel(Add, CompilationStrategy.Lazy);
 		int[] input = [1, 2, 3];
 		int[] result = new int[input.Length];
 

@@ -70,11 +70,6 @@ namespace Kernelium
 				throw;
 			}
 		}
-		/// <inheritdoc cref="CreateKernel(Delegate, bool)"/>
-		[Obsolete("Use CreateKernel instead.")]
-		public Kernel GenerateKernel(Delegate kernel, bool precompile = true) =>
-			CreateKernel(kernel, precompile);
-
 		/// <summary>Creates a reusable kernel whose arguments are checked at launch.</summary>
 		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
 		/// <param name="strategy">When to compile the kernel. The default is eager compilation.</param>
@@ -91,16 +86,6 @@ namespace Kernelium
 			return instance;
 		}
 
-		/// <summary>Creates a reusable kernel whose arguments are checked at launch.</summary>
-		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
-		/// <param name="precompile">True to compile during creation. False to compile on first launch.</param>
-		/// <returns>A kernel associated with this GPU.</returns>
-		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
-		/// <exception cref="ArgumentException">The delegate is multicast, captures state, or returns a value.</exception>
-		/// <exception cref="ObjectDisposedException">This GPU has been disposed.</exception>
-		public Kernel CreateKernel(Delegate kernel, bool precompile) =>
-			CreateKernel(kernel, precompile ? CompilationStrategy.Eager : CompilationStrategy.Lazy);
-
 		/// <summary>Creates a reusable kernel with typed arguments.</summary>
 		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
 		/// <param name="strategy">When to compile the kernel. The default is eager compilation.</param>
@@ -111,16 +96,6 @@ namespace Kernelium
 		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
 		public TypedKernel CreateTypedKernel(Action kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
 			new(CreateKernel(kernel, strategy));
-
-		/// <summary>Creates a reusable kernel with typed arguments.</summary>
-		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
-		/// <param name="precompile">True to compile during creation. False to compile on first launch.</param>
-		/// <returns>A kernel associated with this GPU.</returns>
-		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
-		/// <exception cref="ArgumentException">The delegate is multicast or captures state.</exception>
-		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
-		public TypedKernel CreateTypedKernel(Action kernel, bool precompile) =>
-			new(CreateKernel(kernel, precompile));
 
 		/// <summary>Creates a reusable kernel with typed arguments.</summary>
 		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
@@ -136,17 +111,6 @@ namespace Kernelium
 
 		/// <summary>Creates a reusable kernel with typed arguments.</summary>
 		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
-		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
-		/// <param name="precompile">True to compile during creation. False to compile on first launch.</param>
-		/// <returns>A kernel associated with this GPU.</returns>
-		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
-		/// <exception cref="ArgumentException">The delegate is multicast or captures state.</exception>
-		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
-		public TypedKernel<T1> CreateTypedKernel<T1>(Action<T1> kernel, bool precompile) =>
-			new(CreateKernel(kernel, precompile));
-
-		/// <summary>Creates a reusable kernel with typed arguments.</summary>
-		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
 		/// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
 		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
 		/// <param name="strategy">When to compile the kernel. The default is eager compilation.</param>
@@ -157,18 +121,6 @@ namespace Kernelium
 		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
 		public TypedKernel<T1, T2> CreateTypedKernel<T1, T2>(Action<T1, T2> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
 			new(CreateKernel(kernel, strategy));
-
-		/// <summary>Creates a reusable kernel with typed arguments.</summary>
-		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
-		/// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
-		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
-		/// <param name="precompile">True to compile during creation. False to compile on first launch.</param>
-		/// <returns>A kernel associated with this GPU.</returns>
-		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
-		/// <exception cref="ArgumentException">The delegate is multicast or captures state.</exception>
-		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
-		public TypedKernel<T1, T2> CreateTypedKernel<T1, T2>(Action<T1, T2> kernel, bool precompile) =>
-			new(CreateKernel(kernel, precompile));
 
 		/// <summary>Creates a reusable kernel with typed arguments.</summary>
 		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
@@ -188,19 +140,6 @@ namespace Kernelium
 		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
 		/// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
 		/// <typeparam name="T3">Type of kernel parameter 3.</typeparam>
-		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
-		/// <param name="precompile">True to compile during creation. False to compile on first launch.</param>
-		/// <returns>A kernel associated with this GPU.</returns>
-		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
-		/// <exception cref="ArgumentException">The delegate is multicast or captures state.</exception>
-		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
-		public TypedKernel<T1, T2, T3> CreateTypedKernel<T1, T2, T3>(Action<T1, T2, T3> kernel, bool precompile) =>
-			new(CreateKernel(kernel, precompile));
-
-		/// <summary>Creates a reusable kernel with typed arguments.</summary>
-		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
-		/// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
-		/// <typeparam name="T3">Type of kernel parameter 3.</typeparam>
 		/// <typeparam name="T4">Type of kernel parameter 4.</typeparam>
 		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
 		/// <param name="strategy">When to compile the kernel. The default is eager compilation.</param>
@@ -211,20 +150,6 @@ namespace Kernelium
 		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
 		public TypedKernel<T1, T2, T3, T4> CreateTypedKernel<T1, T2, T3, T4>(Action<T1, T2, T3, T4> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
 			new(CreateKernel(kernel, strategy));
-
-		/// <summary>Creates a reusable kernel with typed arguments.</summary>
-		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
-		/// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
-		/// <typeparam name="T3">Type of kernel parameter 3.</typeparam>
-		/// <typeparam name="T4">Type of kernel parameter 4.</typeparam>
-		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
-		/// <param name="precompile">True to compile during creation. False to compile on first launch.</param>
-		/// <returns>A kernel associated with this GPU.</returns>
-		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
-		/// <exception cref="ArgumentException">The delegate is multicast or captures state.</exception>
-		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
-		public TypedKernel<T1, T2, T3, T4> CreateTypedKernel<T1, T2, T3, T4>(Action<T1, T2, T3, T4> kernel, bool precompile) =>
-			new(CreateKernel(kernel, precompile));
 
 		/// <summary>Creates a reusable kernel with typed arguments.</summary>
 		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
@@ -248,21 +173,6 @@ namespace Kernelium
 		/// <typeparam name="T3">Type of kernel parameter 3.</typeparam>
 		/// <typeparam name="T4">Type of kernel parameter 4.</typeparam>
 		/// <typeparam name="T5">Type of kernel parameter 5.</typeparam>
-		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
-		/// <param name="precompile">True to compile during creation. False to compile on first launch.</param>
-		/// <returns>A kernel associated with this GPU.</returns>
-		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
-		/// <exception cref="ArgumentException">The delegate is multicast or captures state.</exception>
-		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
-		public TypedKernel<T1, T2, T3, T4, T5> CreateTypedKernel<T1, T2, T3, T4, T5>(Action<T1, T2, T3, T4, T5> kernel, bool precompile) =>
-			new(CreateKernel(kernel, precompile));
-
-		/// <summary>Creates a reusable kernel with typed arguments.</summary>
-		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
-		/// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
-		/// <typeparam name="T3">Type of kernel parameter 3.</typeparam>
-		/// <typeparam name="T4">Type of kernel parameter 4.</typeparam>
-		/// <typeparam name="T5">Type of kernel parameter 5.</typeparam>
 		/// <typeparam name="T6">Type of kernel parameter 6.</typeparam>
 		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
 		/// <param name="strategy">When to compile the kernel. The default is eager compilation.</param>
@@ -273,22 +183,6 @@ namespace Kernelium
 		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
 		public TypedKernel<T1, T2, T3, T4, T5, T6> CreateTypedKernel<T1, T2, T3, T4, T5, T6>(Action<T1, T2, T3, T4, T5, T6> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
 			new(CreateKernel(kernel, strategy));
-
-		/// <summary>Creates a reusable kernel with typed arguments.</summary>
-		/// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
-		/// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
-		/// <typeparam name="T3">Type of kernel parameter 3.</typeparam>
-		/// <typeparam name="T4">Type of kernel parameter 4.</typeparam>
-		/// <typeparam name="T5">Type of kernel parameter 5.</typeparam>
-		/// <typeparam name="T6">Type of kernel parameter 6.</typeparam>
-		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
-		/// <param name="precompile">True to compile during creation. False to compile on first launch.</param>
-		/// <returns>A kernel associated with this GPU.</returns>
-		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
-		/// <exception cref="ArgumentException">The delegate is multicast or captures state.</exception>
-		/// <exception cref="ObjectDisposedException">The owning GPU has been disposed.</exception>
-		public TypedKernel<T1, T2, T3, T4, T5, T6> CreateTypedKernel<T1, T2, T3, T4, T5, T6>(Action<T1, T2, T3, T4, T5, T6> kernel, bool precompile) =>
-			new(CreateKernel(kernel, precompile));
 
 		internal ILGPU.Runtime.Kernel GetOrCompile(Delegate kernel)
 		{
