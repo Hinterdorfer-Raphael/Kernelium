@@ -12,7 +12,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.TestKernelWithPrimitiveValue);
 
 			Assert.DoesNotThrow(() =>
@@ -22,38 +22,38 @@ namespace Kernelium.Test
 		[Test]
 		public static void BothKernelEntryPointsRejectMulticastDelegates()
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
 			Action<ArrayView<int>> kernel = TestHelper.Increment;
 			kernel += TestHelper.Square;
 
 			Assert.Throws<ArgumentException>(() => new Kernel(gpu, kernel));
-			Assert.Throws<ArgumentException>(() => gpu.GenerateKernel(kernel));
+			Assert.Throws<ArgumentException>(() => gpu.CreateKernel(kernel));
 		}
 
 		[Test]
 		public static void ExecuteKernelWithoutParameters()
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.NoParameters);
 
 			Assert.DoesNotThrow(() =>
 				kernel.Execute(new KernelConfig(1, 1)));
 		}
 
-		[TestCase(Enums.HardwareType.Cuda, AcceleratorType.Cuda)]
-		[TestCase(Enums.HardwareType.OpenCL, AcceleratorType.OpenCL)]
+		[TestCase(Enums.ComputeBackend.Cuda, AcceleratorType.Cuda)]
+		[TestCase(Enums.ComputeBackend.OpenCL, AcceleratorType.OpenCL)]
 		public static void ExecuteParameterlessKernelOnGpu(
-			Enums.HardwareType hardwareType,
+			Enums.ComputeBackend hardwareType,
 			AcceleratorType acceleratorType)
 		{
 			using var context = Context.CreateDefault();
 			if (!context.Devices.Any(device => device.AcceleratorType == acceleratorType))
 				Assert.Ignore($"{acceleratorType} accelerator unavailable.");
 
-			using var gpu = new GPU(new() { HardwareType = hardwareType });
-			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+			using var gpu = new GPU(new() { ComputeBackend = hardwareType });
+			var kernel = gpu.CreateKernel(TestHelper.NoParameters);
 			Assert.DoesNotThrow(() => kernel.Execute(1));
 
 			gpu.ClearKernelCache();
@@ -61,7 +61,7 @@ namespace Kernelium.Test
 
 			if (acceleratorType == AcceleratorType.OpenCL)
 			{
-				var lambda = gpu.GenerateKernel((Action)(static () => { }));
+				var lambda = gpu.CreateKernel((Action)(static () => { }));
 				Assert.DoesNotThrow(() => lambda.Execute(1));
 			}
 		}
@@ -69,8 +69,8 @@ namespace Kernelium.Test
 		[Test]
 		public static void ExecuteParameterlessLambda()
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
-			var kernel = gpu.GenerateKernel((Action)(static () => { }));
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
+			var kernel = gpu.CreateKernel((Action)(static () => { }));
 
 			Assert.DoesNotThrow(() => kernel.Execute(1));
 		}
@@ -78,8 +78,8 @@ namespace Kernelium.Test
 		[Test]
 		public static void ExecuteRejectsNullArgumentList()
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
-			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
+			var kernel = gpu.CreateKernel(TestHelper.NoParameters);
 
 			var error = Assert.Throws<ArgumentNullException>(() => kernel.Execute(1, null!));
 
@@ -91,7 +91,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(TestHelper.TestKernel);
+			var kernel = gpu.CreateKernel(TestHelper.TestKernel);
 
 			int[] data = new int[10];
 
@@ -104,8 +104,8 @@ namespace Kernelium.Test
 		[Test]
 		public static void ExecuteWithInputAndOutputArrays()
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
-			var kernel = gpu.GenerateKernel(CopyThenClearInput);
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
+			var kernel = gpu.CreateKernel(CopyThenClearInput);
 			int[] input = [3, -4, 9];
 			int[] output = [-1, -1, -1];
 
@@ -130,8 +130,8 @@ namespace Kernelium.Test
 		[TestCase(17, 1)]
 		public static void Execute2DCoversEveryCoordinate(int width, int height)
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
-			var kernel = gpu.GenerateKernel(DoublePixel);
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
+			var kernel = gpu.CreateKernel(DoublePixel);
 			int[] input = Enumerable.Range(1, width * height).ToArray();
 			int[] output = new int[input.Length];
 
@@ -144,8 +144,8 @@ namespace Kernelium.Test
 		[Test]
 		public static void CpuRejectsLaunchesWithTooManyPaddedThreads()
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
-			var kernel = gpu.GenerateKernel(TestHelper.NoParameters);
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
+			var kernel = gpu.CreateKernel(TestHelper.NoParameters);
 
 			Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute2D(131_072, 32_768));
 
@@ -157,8 +157,8 @@ namespace Kernelium.Test
 		[TestCase(8, -1, "height")]
 		public static void Execute2DRejectsNonPositiveDimensions(int width, int height, string parameter)
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
-			var kernel = gpu.GenerateKernel(DoublePixel, precompile: false);
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
+			var kernel = gpu.CreateKernel(DoublePixel, precompile: false);
 
 			var error = Assert.Throws<ArgumentOutOfRangeException>(() => kernel.Execute2D(width, height));
 
@@ -186,7 +186,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<int>);
 
 			int[] data = new int[size];
@@ -205,7 +205,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<int>);
 
 			int[] data = new int[32];
@@ -220,7 +220,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<float>);
 
 			float[] data = new float[32];
@@ -235,7 +235,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<double>);
 
 			double[] data = new double[32];
@@ -250,7 +250,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<long>);
 
 			long[] data = new long[32];
@@ -265,7 +265,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<byte>);
 
 			byte[] data = new byte[32];
@@ -280,7 +280,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(TestHelper.Square);
+			var kernel = gpu.CreateKernel(TestHelper.Square);
 
 			int[] data = { 1, 2, 3, 4, 5 };
 
@@ -297,7 +297,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(TestHelper.Multiply);
+			var kernel = gpu.CreateKernel(TestHelper.Multiply);
 
 			float[] data = { 1, 2, 3, 4, 5 };
 
@@ -314,7 +314,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(TestHelper.Add);
+			var kernel = gpu.CreateKernel(TestHelper.Add);
 
 			int[] a = { 1, 2, 3, 4 };
 			int[] b = { 10, 20, 30, 40 };
@@ -346,7 +346,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Copy<int>);
 
 			int[] source = { 10, 20, 30, 40 };
@@ -365,7 +365,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.MixedParameters);
 
 			float[] data = { 1, 2, 3, 4 };
@@ -388,7 +388,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Increment);
 
 			int[] data = new int[32];
@@ -404,7 +404,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<int>);
 
 			int[] a = new int[10];
@@ -428,9 +428,9 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var fill = gpu.GenerateKernel(TestHelper.Fill<int>);
-			var square = gpu.GenerateKernel(TestHelper.Square);
-			var increment = gpu.GenerateKernel(TestHelper.Increment);
+			var fill = gpu.CreateKernel(TestHelper.Fill<int>);
+			var square = gpu.CreateKernel(TestHelper.Square);
+			var increment = gpu.CreateKernel(TestHelper.Increment);
 
 			int[] data = new int[32];
 
@@ -451,7 +451,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.WriteIndex);
 
 			int size = blocks * threads;
@@ -475,7 +475,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.WriteIndex);
 
 			int[] data = new int[size];
@@ -493,7 +493,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<int>);
 
 			int[] data = new int[10];
@@ -507,7 +507,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.Fill<int>,
 				precompile: false);
 
@@ -523,7 +523,7 @@ namespace Kernelium.Test
 		{
 			using var gpu = new GPU();
 
-			var kernel = gpu.GenerateKernel(
+			var kernel = gpu.CreateKernel(
 				TestHelper.WriteIndex);
 
 			const int size = 1_000_000;

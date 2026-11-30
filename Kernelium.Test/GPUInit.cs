@@ -14,14 +14,14 @@ namespace Kernelium.Test
 				using var gpu = new GPU(new()
 				{
 					DeviceIndex = 0,
-					HardwareType = Enums.HardwareType.Auto
+					ComputeBackend = Enums.ComputeBackend.Auto
 				});
 			});
 		}
 		[Test]
 		public static void UseSelectedAcceleratorWithKernelium()
 		{
-			using var gpu = new GPU(new() { HardwareType = Enums.HardwareType.Cpu });
+			using var gpu = new GPU(new() { ComputeBackend = Enums.ComputeBackend.Cpu });
 			var accelerator = gpu.Accelerator;
 
 			Assert.That(gpu.Device, Is.SameAs(accelerator.Device));
@@ -30,7 +30,7 @@ namespace Kernelium.Test
 			Assert.That(gpu.Device.MaxNumThreadsPerGroup, Is.Positive);
 
 			using var buffer = accelerator.Allocate1D<int>(4);
-			var kernel = gpu.GenerateKernel(TestHelper.Fill<int>);
+			var kernel = gpu.CreateKernel(TestHelper.Fill<int>);
 			kernel.Execute(4, (ArrayView<int>)buffer.View, 42);
 
 			Assert.That(buffer.GetAsArray1D(), Is.All.EqualTo(42));
@@ -44,10 +44,10 @@ namespace Kernelium.Test
 				using var gpu = new GPU(new()
 				{
 					DeviceIndex = 0,
-					HardwareType = Enums.HardwareType.Auto
+					ComputeBackend = Enums.ComputeBackend.Auto
 				});
 
-				var kernel = gpu.GenerateKernel(TestHelper.TestKernel);
+				var kernel = gpu.CreateKernel(TestHelper.TestKernel);
 				kernel.Compile();
 			});
 		}

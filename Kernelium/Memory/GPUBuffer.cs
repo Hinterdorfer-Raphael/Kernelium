@@ -43,24 +43,28 @@ namespace Kernelium.Memory
 		public void Upload(T[] data)
 		{
 			ArgumentNullException.ThrowIfNull(data);
-			Transfer(data, upload: true);
+			operations.ObserveTransfer<T, bool>(data.Length, upload: true, () => Transfer(data, upload: true));
 		}
 
 		public T[] Download()
 		{
-			ThrowIfDisposed();
-			var result = new T[Length];
-			Download(result);
-			return result;
+			return operations.ObserveTransfer<T, T[]>(checked((int)Length), upload: false, () =>
+			{
+				ThrowIfDisposed();
+				var result = new T[Length];
+				Transfer(result, upload: false);
+				return result;
+			});
 		}
 
 		public void Download(T[] destination)
 		{
 			ArgumentNullException.ThrowIfNull(destination);
-			Transfer(destination, upload: false);
+			operations.ObserveTransfer<T, bool>(destination.Length, upload: false,
+				() => Transfer(destination, upload: false));
 		}
 
-		private void Transfer(T[] data, bool upload)
+		private bool Transfer(T[] data, bool upload)
 		{
 			var view = View;
 			if (data.LongLength != Length)
@@ -69,7 +73,7 @@ namespace Kernelium.Memory
 			var claims = operations.GetClaims(useDefaultStream: true);
 			claims.Add(lifetime, write: upload);
 			claims.Add(OperationScheduler.For(data), write: !upload);
-			operations.Run(claims, [Allocation], work =>
+			return operations.Run(claims, [Allocation], work =>
 			{
 				if (upload)
 					work.Upload(view, data);

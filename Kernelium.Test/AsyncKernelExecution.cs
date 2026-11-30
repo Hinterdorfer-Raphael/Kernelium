@@ -12,8 +12,8 @@ public static class AsyncKernelExecution
 	public static async Task OneDimensionalAndExplicitLaunchesCopyBackBeforeCompletion()
 	{
 		using var gpu = CreateCpu();
-		var copy = gpu.GenerateKernel(CopyAndClear);
-		var increment = gpu.GenerateKernel(TestHelper.Increment, precompile: false);
+		var copy = gpu.CreateKernel(CopyAndClear);
+		var increment = gpu.CreateKernel(TestHelper.Increment, precompile: false);
 		int[] source = [2, 3, 4];
 		int[] output = new int[source.Length];
 		int[] readWrite = [5, 6, 7];
@@ -31,7 +31,7 @@ public static class AsyncKernelExecution
 	public static async Task TwoDimensionalLaunchCopiesEveryCoordinate()
 	{
 		using var gpu = CreateCpu();
-		var kernel = gpu.GenerateKernel(WritePixel);
+		var kernel = gpu.CreateKernel(WritePixel);
 		const int width = 19;
 		const int height = 17;
 		var output = new int[width * height];
@@ -45,7 +45,7 @@ public static class AsyncKernelExecution
 	public static async Task DuplicateHostArgumentsUseSeparateDeviceAllocations()
 	{
 		using var gpu = CreateCpu();
-		var kernel = gpu.GenerateKernel(ClearThenCopy);
+		var kernel = gpu.CreateKernel(ClearThenCopy);
 		int[] data = [3, 4];
 
 		await kernel.ExecuteAsync(data.Length, ArrayArgument.Input(data), data, ArrayArgument.Output(data));
@@ -58,8 +58,8 @@ public static class AsyncKernelExecution
 	{
 		using var firstGpu = CreateCpu();
 		using var secondGpu = CreateCpu();
-		var square = firstGpu.GenerateKernel(TestHelper.Square);
-		var increment = secondGpu.GenerateKernel(TestHelper.Increment);
+		var square = firstGpu.CreateKernel(TestHelper.Square);
+		var increment = secondGpu.CreateKernel(TestHelper.Increment);
 		int[] data = [2, 3];
 		int[] replacement = [8, 9];
 		object[] parameters = [data];
@@ -85,9 +85,9 @@ public static class AsyncKernelExecution
 	{
 		using var gpu = CreateCpu();
 		using var buffer = gpu.Upload(new[] { 1, 2, 3, 4 });
-		var increment = gpu.GenerateKernel(TestHelper.Increment);
-		var square = gpu.GenerateKernel(TestHelper.Square);
-		var nested = gpu.GenerateKernel(IncrementNested);
+		var increment = gpu.CreateKernel(TestHelper.Increment);
+		var square = gpu.CreateKernel(TestHelper.Square);
+		var nested = gpu.CreateKernel(IncrementNested);
 
 		var first = increment.ExecuteAsync(4, buffer);
 		var second = nested.ExecuteAsync(2, new NestedView(buffer.View.SubView(1, 2)));
@@ -106,7 +106,7 @@ public static class AsyncKernelExecution
 	public static async Task ConcurrentHostSubmissionsCompleteOnOneCpuAccelerator()
 	{
 		using var gpu = CreateCpu();
-		var increment = gpu.GenerateKernel(TestHelper.Increment, precompile: false);
+		var increment = gpu.CreateKernel(TestHelper.Increment, precompile: false);
 		int[] shared = new int[13];
 		var independent = Enumerable.Range(0, 16).Select(value => new[] { value }).ToArray();
 		var submissions = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -126,7 +126,7 @@ public static class AsyncKernelExecution
 	public static async Task AsyncFailureFaultsItsTaskAndLaterConflictCanProceed()
 	{
 		using var gpu = CreateCpu();
-		var increment = gpu.GenerateKernel(TestHelper.Increment);
+		var increment = gpu.CreateKernel(TestHelper.Increment);
 		int[] data = [4];
 		var oversized = new KernelConfig(new Index3D(1_024, 1_024, 4_096), new Index3D(1, 1, 1));
 		Task invalid = increment.ExecuteAsync(oversized, data);
@@ -144,7 +144,7 @@ public static class AsyncKernelExecution
 	{
 		using var gpu = CreateCpu();
 		using var buffer = gpu.Upload(new[] { 11 });
-		var copy = gpu.GenerateKernel(TestHelper.Copy<int>);
+		var copy = gpu.CreateKernel(TestHelper.Copy<int>);
 		var alias = buffer.View.SubView(0, 1);
 		var allocation = OperationScheduler.For(buffer.Allocation);
 		int[] output = new int[1];
@@ -173,7 +173,7 @@ public static class AsyncKernelExecution
 	{
 		using var gpu = CreateCpu();
 		using var buffer = gpu.Upload(new[] { 13 });
-		var copy = gpu.GenerateKernel(TestHelper.Copy<int>);
+		var copy = gpu.CreateKernel(TestHelper.Copy<int>);
 		int[] output = new int[1];
 		Task pending;
 		Task dispose;
@@ -195,19 +195,19 @@ public static class AsyncKernelExecution
 		Assert.That(output[0], Is.EqualTo(13));
 	}
 
-	[TestCase(HardwareType.Cuda, AcceleratorType.Cuda)]
-	[TestCase(HardwareType.OpenCL, AcceleratorType.OpenCL)]
-	public static async Task AsyncStreamsAndDefaultStreamInterop(HardwareType hardware, AcceleratorType accelerator)
+	[TestCase(ComputeBackend.Cuda, AcceleratorType.Cuda)]
+	[TestCase(ComputeBackend.OpenCL, AcceleratorType.OpenCL)]
+	public static async Task AsyncStreamsAndDefaultStreamInterop(ComputeBackend hardware, AcceleratorType accelerator)
 	{
 		using var context = Context.CreateDefault();
 		if (!context.Devices.Any(device => device.AcceleratorType == accelerator))
 			Assert.Ignore($"{accelerator} accelerator unavailable.");
 
-		using var gpu = new GPU(new() { HardwareType = hardware });
+		using var gpu = new GPU(new() { ComputeBackend = hardware });
 		using var buffer = gpu.Upload(new[] { 3, 4 });
 		var raw = gpu.Accelerator.LoadStreamKernel<ArrayView<int>>(TestHelper.Increment);
-		var square = gpu.GenerateKernel(TestHelper.Square);
-		var increment = gpu.GenerateKernel(TestHelper.Increment);
+		var square = gpu.CreateKernel(TestHelper.Square);
+		var increment = gpu.CreateKernel(TestHelper.Increment);
 		int[] first = [5, 6];
 		int[] second = [7, 8];
 
@@ -228,7 +228,7 @@ public static class AsyncKernelExecution
 		if (!context.Devices.Any(device => device.AcceleratorType == AcceleratorType.Cuda))
 			Assert.Ignore("CUDA accelerator unavailable.");
 
-		using var gpu = new GPU(new() { HardwareType = HardwareType.Cuda });
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cuda });
 		using var small = gpu.Allocate<byte>(3);
 		using var large = gpu.Allocate<long>(4);
 
@@ -241,15 +241,21 @@ public static class AsyncKernelExecution
 		Assert.That(large.Download(), Is.EqualTo(new long[] { 10, 20, 30, 40 }));
 	}
 
-	[Test]
-	public static async Task CudaHostArrayLaunchesPreserveAliasedArgumentsAcrossRepeatedSubmissions()
+	[TestCase(0L)]
+	[TestCase(240L)] // Each stream can cache one of the three 68-byte arguments.
+	[TestCase(384L * 1024 * 1024)]
+	public static async Task CudaHostArrayLaunchesPreserveAliasedArgumentsAcrossRepeatedSubmissions(long cacheBytes)
 	{
 		using var context = Context.CreateDefault();
 		if (!context.Devices.Any(device => device.AcceleratorType == AcceleratorType.Cuda))
 			Assert.Ignore("CUDA accelerator unavailable.");
 
-		using var gpu = new GPU(new() { HardwareType = HardwareType.Cuda });
-		var copy = gpu.GenerateKernel(ClearThenCopy);
+		using var gpu = new GPU(new()
+		{
+			ComputeBackend = ComputeBackend.Cuda,
+			CudaPinnedStagingCacheBytes = cacheBytes
+		});
+		var copy = gpu.CreateKernel(ClearThenCopy);
 		for (int length = 17; length >= 1; length -= 8)
 		{
 			int[] expected = Enumerable.Range(1, length).ToArray();
@@ -275,7 +281,7 @@ public static class AsyncKernelExecution
 		if (!context.Devices.Any(device => device.AcceleratorType == AcceleratorType.Cuda))
 			Assert.Ignore("CUDA accelerator unavailable.");
 
-		using var gpu = new GPU(new() { HardwareType = HardwareType.Cuda });
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cuda });
 		var pool = new CudaStagingPool(gpu.Accelerator, byteBudget: 64);
 		var first = pool.TryRent(0, 32);
 		var second = pool.TryRent(1, 16);
@@ -294,7 +300,7 @@ public static class AsyncKernelExecution
 	{
 		using var gpu = CreateCpu();
 		using var buffer = gpu.Upload(new[] { 4 });
-		var increment = gpu.GenerateKernel(TestHelper.Increment);
+		var increment = gpu.CreateKernel(TestHelper.Increment);
 		var bufferParameters = new[] { buffer };
 		int[] data = [7];
 		int[][] hostParameters = [data];
@@ -308,7 +314,7 @@ public static class AsyncKernelExecution
 		Assert.That(data, Is.EqualTo(new[] { 8 }));
 	}
 
-	private static GPU CreateCpu() => new(new() { HardwareType = HardwareType.Cpu });
+	private static GPU CreateCpu() => new(new() { ComputeBackend = ComputeBackend.Cpu });
 
 	private static OperationScheduler.Reservation Hold(int[] data)
 	{

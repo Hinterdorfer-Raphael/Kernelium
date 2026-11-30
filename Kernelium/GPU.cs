@@ -29,26 +29,30 @@ namespace Kernelium
 
 		public GPU(GPUConfiguration? config = null)
 		{
+			config ??= new GPUConfiguration();
+			long stagingBudget = config.CudaPinnedStagingCacheBytes;
+			ArgumentOutOfRangeException.ThrowIfNegative(stagingBudget, nameof(config.CudaPinnedStagingCacheBytes));
+
 			context = Context.CreateDefault();
 			try
 			{
-				config ??= new GPUConfiguration();
-				accelerator = config.HardwareType switch
+				accelerator = config.ComputeBackend switch
 				{
-					HardwareType.Cuda => context.CreateCudaAccelerator(config.DeviceIndex),
-					HardwareType.OpenCL => context.CreateCLAccelerator(config.DeviceIndex),
-					HardwareType.Cpu => context.CreateCPUAccelerator(config.DeviceIndex),
-					HardwareType.Auto => context.GetPreferredDevice(false).CreateAccelerator(context),
+					ComputeBackend.Cuda => context.CreateCudaAccelerator(config.DeviceIndex),
+					ComputeBackend.OpenCL => context.CreateCLAccelerator(config.DeviceIndex),
+					ComputeBackend.Cpu => context.CreateCPUAccelerator(config.DeviceIndex),
+					ComputeBackend.Auto => context.GetPreferredDevice(false).CreateAccelerator(context),
 					_ => throw new NotSupportedException()
 				};
-				operations = new DeviceOperations(accelerator);
+				operations = new DeviceOperations(accelerator, stagingBudget, config.BufferTransferDiagnostics);
 				compiler = new KernelCompiler(accelerator);
 				marshaller = new ParameterMarshaller(accelerator);
 				executor = new KernelExecutor(
 					accelerator,
 					compiler,
 					marshaller,
-					operations
+					operations,
+					config.ExecutionDiagnostics
 				);
 			}
 			catch
@@ -57,13 +61,63 @@ namespace Kernelium
 				throw;
 			}
 		}
-		public Kernel GenerateKernel(Delegate kernel, bool precompile = true)
+		[Obsolete("Use CreateKernel instead.")]
+		public Kernel GenerateKernel(Delegate kernel, bool precompile = true) =>
+			CreateKernel(kernel, precompile);
+
+		public Kernel CreateKernel(Delegate kernel, CompilationStrategy strategy = CompilationStrategy.Eager)
 		{
-			var instance = new Kernel(this, kernel);
-			if (precompile)
+			var instance = new Kernel(this, kernel, strategy);
+			if (strategy == CompilationStrategy.Eager)
 				instance.Compile();
 			return instance;
 		}
+
+		public Kernel CreateKernel(Delegate kernel, bool precompile) =>
+			CreateKernel(kernel, precompile ? CompilationStrategy.Eager : CompilationStrategy.Lazy);
+
+		public TypedKernel CreateTypedKernel(Action kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
+			new(CreateKernel(kernel, strategy));
+
+		public TypedKernel CreateTypedKernel(Action kernel, bool precompile) =>
+			new(CreateKernel(kernel, precompile));
+
+		public TypedKernel<T1> CreateTypedKernel<T1>(Action<T1> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
+			new(CreateKernel(kernel, strategy));
+
+		public TypedKernel<T1> CreateTypedKernel<T1>(Action<T1> kernel, bool precompile) =>
+			new(CreateKernel(kernel, precompile));
+
+		public TypedKernel<T1, T2> CreateTypedKernel<T1, T2>(Action<T1, T2> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
+			new(CreateKernel(kernel, strategy));
+
+		public TypedKernel<T1, T2> CreateTypedKernel<T1, T2>(Action<T1, T2> kernel, bool precompile) =>
+			new(CreateKernel(kernel, precompile));
+
+		public TypedKernel<T1, T2, T3> CreateTypedKernel<T1, T2, T3>(Action<T1, T2, T3> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
+			new(CreateKernel(kernel, strategy));
+
+		public TypedKernel<T1, T2, T3> CreateTypedKernel<T1, T2, T3>(Action<T1, T2, T3> kernel, bool precompile) =>
+			new(CreateKernel(kernel, precompile));
+
+		public TypedKernel<T1, T2, T3, T4> CreateTypedKernel<T1, T2, T3, T4>(Action<T1, T2, T3, T4> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
+			new(CreateKernel(kernel, strategy));
+
+		public TypedKernel<T1, T2, T3, T4> CreateTypedKernel<T1, T2, T3, T4>(Action<T1, T2, T3, T4> kernel, bool precompile) =>
+			new(CreateKernel(kernel, precompile));
+
+		public TypedKernel<T1, T2, T3, T4, T5> CreateTypedKernel<T1, T2, T3, T4, T5>(Action<T1, T2, T3, T4, T5> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
+			new(CreateKernel(kernel, strategy));
+
+		public TypedKernel<T1, T2, T3, T4, T5> CreateTypedKernel<T1, T2, T3, T4, T5>(Action<T1, T2, T3, T4, T5> kernel, bool precompile) =>
+			new(CreateKernel(kernel, precompile));
+
+		public TypedKernel<T1, T2, T3, T4, T5, T6> CreateTypedKernel<T1, T2, T3, T4, T5, T6>(Action<T1, T2, T3, T4, T5, T6> kernel, CompilationStrategy strategy = CompilationStrategy.Eager) =>
+			new(CreateKernel(kernel, strategy));
+
+		public TypedKernel<T1, T2, T3, T4, T5, T6> CreateTypedKernel<T1, T2, T3, T4, T5, T6>(Action<T1, T2, T3, T4, T5, T6> kernel, bool precompile) =>
+			new(CreateKernel(kernel, precompile));
+
 		internal ILGPU.Runtime.Kernel GetOrCompile(Delegate kernel)
 		{
 			return operations.UseAccelerator(() => compiler.GetOrCompile(kernel));
@@ -76,38 +130,32 @@ namespace Kernelium
 		{
 			compiler.Clear();
 		}
-		internal void Execute(Delegate kernel, KernelConfig config, object[] parameters) =>
+		internal void Execute(Kernel kernel, KernelConfig config, object[] parameters) =>
 			executor.Execute(kernel, _ => config, parameters);
 
-		internal void Execute(Delegate kernel, int workItems, object[] parameters)
-		{
-			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workItems);
-			executor.Execute(kernel, compiled => executor.Sizing.For1D(compiled, workItems), parameters);
-		}
+		internal void Execute(Kernel kernel, int workItems, object[] parameters) =>
+			executor.Execute(kernel, compiled => executor.Sizing.For1D(compiled, workItems), parameters,
+				() => ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workItems));
 
-		internal void Execute2D(Delegate kernel, int width, int height, object[] parameters)
-		{
-			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
-			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-			executor.Execute(kernel, compiled => executor.Sizing.For2D(compiled, width, height), parameters);
-		}
+		internal void Execute2D(Kernel kernel, int width, int height, object[] parameters) =>
+			executor.Execute(kernel, compiled => executor.Sizing.For2D(compiled, width, height), parameters,
+				() => Validate2DExtent(width, height));
 
-		internal Task ExecuteAsync(Delegate kernel, KernelConfig config, object[] parameters) =>
+		internal Task ExecuteAsync(Kernel kernel, KernelConfig config, object[] parameters) =>
 			executor.ExecuteAsync(kernel, _ => config, parameters);
 
-		internal async Task ExecuteAsync(Delegate kernel, int workItems, object[] parameters)
-		{
-			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workItems);
-			await executor.ExecuteAsync(kernel, compiled => executor.Sizing.For1D(compiled, workItems), parameters)
-				.ConfigureAwait(false);
-		}
+		internal Task ExecuteAsync(Kernel kernel, int workItems, object[] parameters) =>
+			executor.ExecuteAsync(kernel, compiled => executor.Sizing.For1D(compiled, workItems), parameters,
+				() => ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workItems));
 
-		internal async Task Execute2DAsync(Delegate kernel, int width, int height, object[] parameters)
+		internal Task Execute2DAsync(Kernel kernel, int width, int height, object[] parameters) =>
+			executor.ExecuteAsync(kernel, compiled => executor.Sizing.For2D(compiled, width, height), parameters,
+				() => Validate2DExtent(width, height));
+
+		private static void Validate2DExtent(int width, int height)
 		{
 			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
 			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-			await executor.ExecuteAsync(kernel, compiled => executor.Sizing.For2D(compiled, width, height), parameters)
-				.ConfigureAwait(false);
 		}
 
 		public object[] ConvertParameters(
@@ -128,7 +176,8 @@ namespace Kernelium
 		public GPUBuffer<T> Upload<T>(T[] data) where T : unmanaged
 		{
 			ArgumentNullException.ThrowIfNull(data);
-			return CreateBuffer(data.Length, data);
+			return operations.ObserveTransfer<T, GPUBuffer<T>>(data.Length, upload: true,
+				() => CreateBuffer(data.Length, data));
 		}
 
 		private GPUBuffer<T> CreateBuffer<T>(int length, T[]? data) where T : unmanaged

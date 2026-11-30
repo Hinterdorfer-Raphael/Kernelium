@@ -9,7 +9,7 @@ internal static class DeviceOperationsTests
 	[Test]
 	public static void AsyncCpuWorkRejectsAnUnsafeDefaultStream()
 	{
-		using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
 		var operations = new DeviceOperations(gpu.Accelerator);
 		var defaultStream = operations.GetClaims(useDefaultStream: true).TakeAccess()
 			.Single(claim => claim.Value).Key;

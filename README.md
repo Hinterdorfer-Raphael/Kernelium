@@ -10,25 +10,47 @@ Kernelium is MIT licensed and targets .NET 10.
 
 ## Install
 
-This README documents Kernelium 0.3.1. Install the package from NuGet:
+Install Kernelium 1.0.0 in a .NET 10 project.
 
 ```sh
-dotnet add package Kernelium --version 0.3.1
+dotnet add package Kernelium --version 1.0.0
 ```
 
 To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
 
+## What's in 1.0.0
+
+This is Kernelium's first stable release. It includes synchronous and asynchronous
+launches, automatic 1D and 2D launch sizing, explicit host-array transfer
+directions, and reusable device buffers. For 1.0.0, use
+`gpu.CreateKernel(...)` and `ComputeBackend = ComputeBackend.Cpu` in place of
+the preview names `GenerateKernel` and `HardwareType`. The preview names
+remain available as obsolete aliases.
+
+Use `CreateTypedKernel` for compile-time argument checks,
+`GPUConfiguration.CudaPinnedStagingCacheBytes` to tune CUDA staging, and
+`GPUConfiguration.ExecutionDiagnostics` to observe launches.
+
 ## Quickstart
 
-Create a .NET 10 console app, install the package, and use this as `Program.cs`. The CPU backend makes the example runnable without a GPU.
+For a fresh project, run the following commands.
+
+```sh
+dotnet new console -n KerneliumQuickstart -f net10.0
+cd KerneliumQuickstart
+dotnet add package Kernelium --version 1.0.0
+```
+
+Replace `Program.cs` with the code below and run `dotnet run`. The CPU backend
+makes the example runnable without a GPU.
 
 ```csharp
 using ILGPU;
 using Kernelium;
 using Kernelium.Enums;
 
-using var gpu = new GPU(new() { HardwareType = HardwareType.Cpu });
-var add = gpu.GenerateKernel(VectorAdd);
+using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
+var add = gpu.CreateKernel(VectorAdd);
 
 float[] left = [1f, 2f, 3f];
 float[] right = [10f, 20f, 30f];
@@ -49,21 +71,24 @@ The example uses equal-length arrays. Kernelium can round the launch up to a ful
 
 | Backend | When to use it |
 |---|---|
-| `HardwareType.Auto` | Let ILGPU select the preferred available device |
-| `HardwareType.Cuda` | Run on an NVIDIA GPU with CUDA support |
-| `HardwareType.OpenCL` | Run on a device with a compatible OpenCL runtime |
-| `HardwareType.Cpu` | Test or debug on a machine without a GPU |
+| `ComputeBackend.Auto` | Let ILGPU select the preferred available device |
+| `ComputeBackend.Cuda` | Run on an NVIDIA GPU with CUDA support |
+| `ComputeBackend.OpenCL` | Run on a device with a compatible OpenCL runtime |
+| `ComputeBackend.Cpu` | Test or debug on a machine without a GPU |
 
 Use `DeviceIndex` to select a device when requesting an explicit backend.
+An explicit backend requires the corresponding runtime and device. GPU
+construction throws if the backend or device is unavailable.
 
 ## API at a glance
 
 | Task | API |
 |---|---|
-| Select an accelerator | `new GPU(new() { HardwareType = HardwareType.Cuda })` |
+| Select an accelerator | `new GPU(new() { ComputeBackend = ComputeBackend.Cuda })` |
 | Inspect the selected device | `gpu.Device.Name`, `gpu.Device.AcceleratorType`, `gpu.Device.Capabilities` |
 | Use ILGPU directly | `gpu.Accelerator` |
-| Compile a static C# kernel | `gpu.GenerateKernel(VectorAdd)` |
+| Compile a static C# kernel | `gpu.CreateKernel(VectorAdd)` |
+| Check launch arguments at compile time | `gpu.CreateTypedKernel<T1, T2, T3>(VectorAdd)` |
 | Run a one-off calculation | `kernel.Execute(workItems, input, output)` |
 | Submit work and await completion | `kernel.ExecuteAsync(workItems, input, output)` |
 | Keep data on the device | `gpu.Upload(input)`, `gpu.Allocate<T>(length)` |
@@ -75,7 +100,7 @@ The package ships `llms.txt`, a compact reference to the same APIs and resource 
 
 ## Benchmarks
 
-The November 28 release run measured 72 cases on a Ryzen 7 5700G and RTX 4060 Ti.
+The Kernelium 0.3.0 benchmark run on November 28, 2026 measured 72 cases on a Ryzen 7 5700G and RTX 4060 Ti.
 At 4096², Kernelium CUDA completed Mandelbrot in 12.11 ms versus 333.79 ms
 for native-threaded C#. For 4096² vector addition split into two batches, CUDA
 async submission averaged 11.44 ms versus 14.43 ms for serial submission.
@@ -92,7 +117,7 @@ The `GPU` class represents an accelerator instance and manages kernel compilatio
 #### Inspect the selected device
 
 `gpu.Device` describes the accelerator that was actually selected, including
-when the configuration uses `HardwareType.Auto`.
+when the configuration uses `ComputeBackend.Auto`.
 
 ```csharp
 var device = gpu.Device;
@@ -123,19 +148,31 @@ Async launches use Kernelium-owned streams on CUDA and OpenCL. Coordinate depend
 across streams and keep resources alive when using direct ILGPU calls or
 `gpu.ConvertParameters`, which are outside Kernelium's operation tracking.
 
-#### GenerateKernel
+#### CreateKernel
 
 Creates a reusable kernel associated with the GPU instance.
 
 ```csharp
-var kernel = gpu.GenerateKernel(VectorAdd);
+var kernel = gpu.CreateKernel(VectorAdd);
 ```
 
-Kernels compile immediately by default. Pass `precompile: false` to defer compilation until the first launch:
+Both `CreateKernel` and `CreateTypedKernel` accept an optional
+`CompilationStrategy` from `Kernelium.Enums`.
+
+| Strategy | When the kernel compiles |
+|---|---|
+| `Eager` (default) | During kernel creation |
+| `Lazy` | On the first launch or a call to `Compile()` |
+| `Manual` | Only when explicitly compiled or already present in the GPU's shared cache |
 
 ```csharp
-var kernel = gpu.GenerateKernel(VectorAdd, precompile: false);
+var kernel = gpu.CreateKernel(VectorAdd, CompilationStrategy.Manual);
+kernel.Compile();
 ```
+
+A manual launch throws if the cache has no compiled entry for the method.
+Call `Compile()` again after clearing the cache. Existing
+`precompile: false` calls are equivalent to `CompilationStrategy.Lazy`.
 
 On CUDA, define a parameterless kernel as a named static method. A
 parameterless lambda may compile to an instance method, which is unsupported
@@ -203,7 +240,9 @@ add.Execute(result.Length, left, right, result);
 // result contains [11f, 22f, 33f].
 ```
 
-Each array argument gets its own temporary device allocation. Kernelium uploads every
+Host-array arguments must be one-dimensional `T[]` arrays with unmanaged
+elements. For a 2D workload, store the data in a flat array and index it with
+the row and column. Each array argument gets its own temporary device allocation. Kernelium uploads every
 array before launch and copies every array back after a successful launch, including
 arrays used only as inputs. Passing the same array to multiple parameters gives each
 parameter a separate allocation. `Execute` is synchronous and returns after the
@@ -257,10 +296,24 @@ CUDA and OpenCL have two async streams per GPU and can overlap independent workl
 when the device and driver support it. Overlap depends on the resources each
 kernel uses. ILGPU runs one kernel at a time per CPU accelerator.
 
-On CUDA, each active stream can cache up to 128 MiB of pinned host staging
-memory on demand. The default stream and two async streams can cache up to
-384 MiB per GPU instance in total, with additional temporary staging possible
-when a transfer exceeds the available cache budget.
+### Configure CUDA pinned staging
+
+CUDA caches up to 384 MiB of pinned host staging per `GPU` instance by
+default, divided among the default stream and two async streams. Allocations
+are made on demand. Set a smaller total budget in bytes when creating the GPU.
+
+```csharp
+using var cuda = new GPU(new()
+{
+    ComputeBackend = ComputeBackend.Cuda,
+    CudaPinnedStagingCacheBytes = 48L * 1024 * 1024
+});
+```
+
+The two async streams get equal shares and the default stream gets the
+remainder. Set the budget to `0` to disable caching. Transfers can still
+allocate temporary pinned staging when caching is disabled or the stream's
+share is exhausted. This setting applies to CUDA.
 
 ### Launch a 2D workload
 
@@ -280,11 +333,15 @@ static void DoublePixel(int width, int height, ArrayView<int> input, ArrayView<i
     }
 }
 
-var doublePixel = gpu.GenerateKernel(DoublePixel);
+var doublePixel = gpu.CreateKernel(DoublePixel);
 var doubledPixels = new int[pixels.Length];
 doublePixel.Execute2D(width, height, width, height,
     ArrayArgument.Input(pixels), ArrayArgument.Output(doubledPixels));
 ```
+
+For a typed kernel whose first parameter is `Index2D`, pass one extent to
+`Execute2D(extent, ...)` or `Execute2DAsync(extent, ...)`. Kernelium uses that
+extent for launch sizing and forwards it as the first kernel argument.
 
 Both dimensions must be positive. In this example, the input and output each
 contain `width * height` elements. Guard both coordinates because the launch
@@ -293,7 +350,7 @@ can extend past the last pixel.
 ### Launch dimensions
 
 `Execute(workItems, ...)` chooses a group size and rounds the launch up to whole
-groups. Guard accesses using the relevant view lengths. If the logical workload is
+groups. `workItems` must be positive. Guard accesses using the relevant view lengths. If the logical workload is
 smaller than the buffers, pass its length as a separate scalar and check it in the
 kernel too.
 
@@ -320,13 +377,67 @@ arrays must match the buffer length. A launch with a `GPUBuffer<T>` uses its exi
 device allocation and leaves the result there until you download it.
 On CUDA, each stream reuses pinned host staging for host-array arguments and
 buffer uploads. Read/write array arguments use the same staging for upload and
-copy-back. Each stream caches up to 128 MiB of pinned staging. Transfers that do
-not fit the cache use temporary staging that is released after the stream drains. On Windows and Linux, an explicit `GPUBuffer.Download` uses a
+copy-back. Transfers that exceed the stream's cache budget use temporary staging
+that is released after the stream drains. On Windows and Linux, an explicit `GPUBuffer.Download` uses a
 blocking CUDA copy directly into the destination array.
 
 Use a buffer or its `View` with the `GPU` instance that created it. Buffer disposal
 closes the allocation to new Kernelium work, waits for accepted uses, and releases the
 buffer. Repeated disposal is safe.
+
+### Check kernel arguments at compile time
+
+Use `CreateTypedKernel` for kernels with up to six parameters. Specify the
+parameter types in declaration order or assign the method group to a local
+variable so C# can infer the delegate type. The returned kernel's 1D, 2D, and
+explicit-config launch methods check argument count and compatible types at
+compile time.
+
+```csharp
+var addMethod = VectorAdd;
+var typedAdd = gpu.CreateTypedKernel(addMethod);
+typedAdd.Execute(result.Length,
+    KernelArgument.Input(left), KernelArgument.Input(right), KernelArgument.Output(result));
+```
+
+Pass scalars and ILGPU views directly. Use `KernelArgument.Input`, `Output`,
+or `ReadWrite` for host arrays and `KernelArgument.Buffer` for a
+`GPUBuffer<T>`. `ReadWrite` uploads the host array and copies it back.
+Group related parameters into an ILGPU-compatible struct for larger typed
+signatures, or use `CreateKernel` for an arbitrary argument count. ILGPU still
+compiles and validates the kernel body at runtime.
+
+### Observe kernel executions
+
+Set `ExecutionDiagnostics` when constructing a GPU to receive a report after
+each launch attempt, including invalid extents and arguments.
+
+```csharp
+using var observed = new GPU(new()
+{
+    ComputeBackend = ComputeBackend.Cpu,
+    ExecutionDiagnostics = info =>
+    {
+        Console.WriteLine(
+            $"{info.KernelName} on {info.DeviceName}: {info.Elapsed.TotalMilliseconds:F2} ms");
+        if (info.Error is not null)
+            Console.Error.WriteLine(info.Error.Message);
+    }
+});
+```
+
+The report includes the selected backend, resolved grid and group dimensions
+when available, and requested upload and download bytes for host-array
+arguments. Elapsed time measures the entire host-observed operation, including
+queueing, compilation, transfers, and cleanup. `KernelName` displays the
+original name for C# local functions. `Kernel` exposes the method metadata.
+
+Set `BufferTransferDiagnostics` to observe explicit `gpu.Upload`,
+`buffer.Upload`, and `buffer.Download` calls. Reports include the direction,
+requested byte count, backend, device, host elapsed time, and any exception.
+
+Callbacks may run concurrently and should return promptly. A callback exception
+does not change the operation result.
 
 ## Architecture
 

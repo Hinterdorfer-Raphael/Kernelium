@@ -21,6 +21,9 @@ internal sealed class StreamWork(
 
 	internal AcceleratorStream Stream => stream;
 	internal bool Retired { get; private set; }
+	internal bool MeasureTransfers { get; set; }
+	internal long UploadBytes { get; private set; }
+	internal long DownloadBytes { get; private set; }
 	internal void Own(IDisposable resource) => temporary.Add(resource);
 
 	internal void KeepAlive(object resource) => held.Add(resource);
@@ -54,6 +57,14 @@ internal sealed class StreamWork(
 	{
 		Own(buffer);
 		ArrayView<T> view = buffer.View;
+		if (MeasureTransfers)
+		{
+			long bytes = CudaStaging.ByteCount<T>(data.Length);
+			if (copyIn)
+				UploadBytes += bytes;
+			if (copyOut)
+				DownloadBytes += bytes;
+		}
 		if (data.Length == 0)
 			return;
 
