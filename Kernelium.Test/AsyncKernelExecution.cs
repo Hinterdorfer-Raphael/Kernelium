@@ -199,7 +199,7 @@ public static class AsyncKernelExecution
 	[TestCase(ComputeBackend.OpenCL, AcceleratorType.OpenCL)]
 	public static async Task AsyncStreamsAndDefaultStreamInterop(ComputeBackend hardware, AcceleratorType accelerator)
 	{
-		using var context = Context.CreateDefault();
+		using var context = GPU.CreateContext(hardware);
 		if (!context.Devices.Any(device => device.AcceleratorType == accelerator))
 			Assert.Ignore($"{accelerator} accelerator unavailable.");
 

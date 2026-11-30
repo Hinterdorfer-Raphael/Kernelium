@@ -49,7 +49,7 @@ namespace Kernelium.Test
 			Enums.ComputeBackend hardwareType,
 			AcceleratorType acceleratorType)
 		{
-			using var context = Context.CreateDefault();
+			using var context = GPU.CreateContext(hardwareType);
 			if (!context.Devices.Any(device => device.AcceleratorType == acceleratorType))
 				Assert.Ignore($"{acceleratorType} accelerator unavailable.");
 

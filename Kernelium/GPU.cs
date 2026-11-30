@@ -42,7 +42,7 @@ namespace Kernelium
 			long stagingBudget = config.CudaPinnedStagingCacheBytes;
 			ArgumentOutOfRangeException.ThrowIfNegative(stagingBudget, nameof(config.CudaPinnedStagingCacheBytes));
 
-			context = Context.CreateDefault();
+			context = CreateContext(config.ComputeBackend);
 			try
 			{
 				accelerator = config.ComputeBackend switch
@@ -70,6 +70,10 @@ namespace Kernelium
 				throw;
 			}
 		}
+		internal static Context CreateContext(ComputeBackend backend) => backend == ComputeBackend.OpenCL
+			? Context.Create(builder => builder.OpenCL())
+			: Context.CreateDefault();
+
 		/// <summary>Creates a reusable kernel whose arguments are checked at launch.</summary>
 		/// <param name="kernel">A static method or a noncapturing lambda supported by ILGPU.</param>
 		/// <param name="strategy">When to compile the kernel. The default is eager compilation.</param>
