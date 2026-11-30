@@ -2,7 +2,6 @@ using ILGPU;
 
 namespace Kernelium;
 
-/// <summary>A kernel with no launch arguments.</summary>
 /// <summary>A reusable typed kernel with no parameters.</summary>
 /// <remarks>See <see cref="Kernel"/> for launch and resource lifetime rules.</remarks>
 public sealed class TypedKernel
@@ -63,7 +62,6 @@ public sealed class TypedKernel
 		kernel.Execute2DAsync(width, height);
 }
 
-/// <summary>A kernel with 1 statically typed launch argument.</summary>
 /// <summary>A reusable typed kernel with 1 parameter.</summary>
 /// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
 /// <remarks>See <see cref="Kernel"/> for launch and resource lifetime rules.</remarks>
@@ -131,7 +129,6 @@ public sealed class TypedKernel<T1>
 		kernel.Execute2DAsync(width, height, argument1.Value);
 }
 
-/// <summary>A kernel with 2 statically typed launch arguments.</summary>
 /// <summary>A reusable typed kernel with 2 parameters.</summary>
 /// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
 /// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
@@ -206,7 +203,6 @@ public sealed class TypedKernel<T1, T2>
 		kernel.Execute2DAsync(width, height, argument1.Value, argument2.Value);
 }
 
-/// <summary>A kernel with 3 statically typed launch arguments.</summary>
 /// <summary>A reusable typed kernel with 3 parameters.</summary>
 /// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
 /// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
@@ -288,7 +284,6 @@ public sealed class TypedKernel<T1, T2, T3>
 		kernel.Execute2DAsync(width, height, argument1.Value, argument2.Value, argument3.Value);
 }
 
-/// <summary>A kernel with 4 statically typed launch arguments.</summary>
 /// <summary>A reusable typed kernel with 4 parameters.</summary>
 /// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
 /// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
@@ -377,7 +372,6 @@ public sealed class TypedKernel<T1, T2, T3, T4>
 		kernel.Execute2DAsync(width, height, argument1.Value, argument2.Value, argument3.Value, argument4.Value);
 }
 
-/// <summary>A kernel with 5 statically typed launch arguments.</summary>
 /// <summary>A reusable typed kernel with 5 parameters.</summary>
 /// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
 /// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
@@ -473,7 +467,6 @@ public sealed class TypedKernel<T1, T2, T3, T4, T5>
 		kernel.Execute2DAsync(width, height, argument1.Value, argument2.Value, argument3.Value, argument4.Value, argument5.Value);
 }
 
-/// <summary>A kernel with 6 statically typed launch arguments.</summary>
 /// <summary>A reusable typed kernel with 6 parameters.</summary>
 /// <typeparam name="T1">Type of kernel parameter 1.</typeparam>
 /// <typeparam name="T2">Type of kernel parameter 2.</typeparam>
