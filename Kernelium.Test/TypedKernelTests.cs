@@ -9,6 +9,31 @@ namespace Kernelium.Test;
 internal static class TypedKernelTests
 {
 	[Test]
+	public static void IsCompiledRejectsNullDelegate()
+	{
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
+		var error = Assert.Throws<ArgumentNullException>(() => gpu.IsCompiled(null!));
+		Assert.That(error!.ParamName, Is.EqualTo("kernel"));
+	}
+
+	[Test]
+	public static void TypedExtentExtensionsRejectNullReceivers()
+	{
+		TypedKernel<Index2D> kernel = null!;
+		TypedKernel<Index2D, int, int, int, int, int> kernelWithArguments = null!;
+		var extent = new Index2D(1, 1);
+
+		Assert.That(Assert.Throws<ArgumentNullException>(() => kernel.Execute2D(extent))!.ParamName,
+			Is.EqualTo("kernel"));
+		Assert.That(Assert.Throws<ArgumentNullException>(() => kernel.Execute2DAsync(extent))!.ParamName,
+			Is.EqualTo("kernel"));
+		Assert.That(Assert.Throws<ArgumentNullException>(() => kernelWithArguments.Execute2D(extent, 1, 2, 3, 4, 5))!.ParamName,
+			Is.EqualTo("kernel"));
+		Assert.That(Assert.Throws<ArgumentNullException>(() => kernelWithArguments.Execute2DAsync(extent, 1, 2, 3, 4, 5))!.ParamName,
+			Is.EqualTo("kernel"));
+	}
+
+	[Test]
 	public static void UntypedLaunchRejectsIncorrectScalarAndArrayTypesBeforeCompilation()
 	{
 		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });

@@ -297,10 +297,12 @@ namespace Kernelium
 		/// <summary>Checks whether the compiled kernel method is currently cached on this GPU.</summary>
 		/// <param name="kernel">The delegate identifying the kernel method.</param>
 		/// <returns>True if the method has a compiled cache entry.</returns>
+		/// <exception cref="ArgumentNullException"><paramref name="kernel"/> is null.</exception>
 		/// <exception cref="ObjectDisposedException">This GPU has been disposed.</exception>
 		public bool IsCompiled(Delegate kernel)
 		{
 			ThrowIfDisposed();
+			ArgumentNullException.ThrowIfNull(kernel);
 			return compiler.IsCompiled(kernel);
 		}
 		/// <summary>Removes compiled kernel entries from this GPU's cache.</summary>
