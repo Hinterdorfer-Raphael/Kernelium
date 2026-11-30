@@ -17,7 +17,6 @@ namespace Kernelium
 		private readonly Accelerator accelerator;
 		private readonly KernelCompiler compiler;
 		private readonly KernelExecutor executor;
-		private readonly ParameterMarshaller marshaller;
 		private readonly DeviceOperations operations;
 
 		/// <summary>Information and capabilities for the selected device.</summary>
@@ -46,7 +45,7 @@ namespace Kernelium
 				};
 				operations = new DeviceOperations(accelerator, stagingBudget, config.BufferTransferDiagnostics);
 				compiler = new KernelCompiler(accelerator);
-				marshaller = new ParameterMarshaller(accelerator);
+				var marshaller = new ParameterMarshaller(accelerator);
 				executor = new KernelExecutor(
 					accelerator,
 					compiler,
@@ -158,17 +157,6 @@ namespace Kernelium
 			ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
 		}
 
-		public object[] ConvertParameters(
-			List<IDisposable> buffers,
-			List<Action> copyBack,
-			params object[] parameters)
-		{
-			return marshaller.ConvertParameters(
-				buffers,
-				copyBack,
-				parameters
-			);
-		}
 		/// <summary>Allocates a device buffer initialized to zero.</summary>
 		public GPUBuffer<T> Allocate<T>(int length) where T : unmanaged =>
 			CreateBuffer<T>(length, null);

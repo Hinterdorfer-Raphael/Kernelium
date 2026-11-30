@@ -27,6 +27,10 @@ directions, and reusable device buffers. For 1.0.0, use
 the preview names `GenerateKernel` and `HardwareType`. The preview names
 remain available as obsolete aliases.
 
+If you used `GPU.ConvertParameters` in a preview, pass arguments directly to
+`Execute` or `ExecuteAsync` for Kernelium-managed transfers. For direct ILGPU
+launches, pass device views such as `GPUBuffer<T>.View` to the ILGPU launcher.
+
 Use `CreateTypedKernel` for compile-time argument checks,
 `GPUConfiguration.CudaPinnedStagingCacheBytes` to tune CUDA staging, and
 `GPUConfiguration.ExecutionDiagnostics` to observe launches.
@@ -144,9 +148,9 @@ This example expects a kernel with a single `ArrayView<int>` parameter.
 `GPU` owns the accelerator. Keep the `GPU` instance alive while using it
 and dispose your ILGPU buffers and streams before disposing the `GPU`.
 Synchronous Kernelium operations use and wait for the accelerator's default stream.
-Async launches use Kernelium-owned streams on CUDA and OpenCL. Coordinate dependencies
-across streams and keep resources alive when using direct ILGPU calls or
-`gpu.ConvertParameters`, which are outside Kernelium's operation tracking.
+Async launches use Kernelium-owned streams on CUDA and OpenCL. When issuing
+direct ILGPU calls, coordinate dependencies across streams and keep the GPU and
+any buffers or views alive until the work completes.
 
 #### CreateKernel
 
@@ -197,7 +201,8 @@ gpu.ClearKernelCache();
 #### Dispose
 
 Closes the GPU to new work, waits for accepted work including queued launches, then
-releases the accelerator and its associated resources. Repeated disposal is safe.
+releases the accelerator and its associated resources. Concurrent and repeated
+disposal calls report the same cleanup outcome.
 If a driver failure prevents Kernelium from confirming that retained work has
 completed, disposal throws and preserves the affected native resources until
 process exit.
@@ -383,7 +388,7 @@ blocking CUDA copy directly into the destination array.
 
 Use a buffer or its `View` with the `GPU` instance that created it. Buffer disposal
 closes the allocation to new Kernelium work, waits for accepted uses, and releases the
-buffer. Repeated disposal is safe.
+buffer. Concurrent and repeated disposal calls report the same cleanup outcome.
 
 ### Check kernel arguments at compile time
 

@@ -117,6 +117,30 @@ internal static class OperationSchedulerTests
 	}
 
 	[Test]
+	public static async Task FailedOwnerCloseIsReportedToOtherDisposalCallers()
+	{
+		var owner = new Resource();
+		var buffer = new Resource();
+		using var use = Claim((owner, false));
+		var failure = new InvalidOperationException("Cleanup failed.");
+		var ownerClose = Task.Run(() => Close(owner, () => throw failure));
+		await WaitUntilClosed(owner);
+		var otherClose = Task.Run(() => Close(owner, () => Assert.Fail("Owner released twice.")));
+		var bufferClose = Task.Run(() => Close(buffer, () => Assert.Fail("Owner is closing."), owner));
+		await WaitUntilClosed(buffer);
+		use.Dispose();
+
+		foreach (var close in new[] { ownerClose, otherClose, bufferClose })
+		{
+			var error = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+				await close.WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.That(error, Is.SameAs(failure));
+		}
+		Assert.That(Assert.Throws<InvalidOperationException>(() => Close(buffer,
+			() => Assert.Fail("Buffer released twice."), owner)), Is.SameAs(failure));
+	}
+
+	[Test]
 	public static void ReservingClaimsPreventsFurtherMutationOrReuse()
 	{
 		var resource = new Resource();

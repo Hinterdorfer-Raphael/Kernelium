@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using ILGPU;
 using ILGPU.Runtime;
-using Kernelium.Memory;
 
 namespace Kernelium.Execution;
 
@@ -10,7 +9,7 @@ internal sealed class StreamWork(
 	AcceleratorStream stream,
 	ConcurrentBag<object> retained,
 	MemoryBuffer[] allocations,
-	CudaStagingPool? cudaStaging = null) : IArrayTransfers
+	CudaStagingPool? cudaStaging = null)
 {
 	private readonly List<IDisposable> temporary = new();
 	private readonly List<object> held = new();
@@ -53,7 +52,8 @@ internal sealed class StreamWork(
 		}
 	}
 
-	void IArrayTransfers.TransferArray<T>(MemoryBuffer1D<T, Stride1D.Dense> buffer, T[] data, bool copyIn, bool copyOut)
+	internal void TransferArray<T>(MemoryBuffer1D<T, Stride1D.Dense> buffer, T[] data, bool copyIn, bool copyOut)
+		where T : unmanaged
 	{
 		Own(buffer);
 		ArrayView<T> view = buffer.View;

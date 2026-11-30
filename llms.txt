@@ -79,7 +79,7 @@ await Task.WhenAll(
 
 - `gpu.Device` reports the actual selected backend and device name, along with memory size, grid and group limits, and backend capabilities.
 - `gpu.Accelerator` is the underlying ILGPU accelerator. The `GPU` instance owns it. Dispose any buffers and streams you create before disposing `GPU`.
-- Pass compatible ILGPU views from the same accelerator to Kernelium. Synchronous operations use and wait for the default stream. For direct ILGPU work and the low-level `ConvertParameters` API, coordinate cross-stream dependencies and resource lifetimes yourself.
+- Pass compatible ILGPU views from the same accelerator to Kernelium. Synchronous operations use and wait for the default stream. For direct ILGPU launches, coordinate cross-stream dependencies and keep the GPU and any buffers or views alive until the work completes.
 
 ## Benchmarks
 
