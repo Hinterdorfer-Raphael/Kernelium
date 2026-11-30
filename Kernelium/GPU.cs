@@ -123,12 +123,15 @@ namespace Kernelium
 		}
 		public bool IsCompiled(Delegate kernel)
 		{
+			ThrowIfDisposed();
 			return compiler.IsCompiled(kernel);
 		}
 		public void ClearKernelCache()
 		{
+			ThrowIfDisposed();
 			compiler.Clear();
 		}
+		internal void ThrowIfDisposed() => operations.ThrowIfDisposed();
 		internal void Execute(Kernel kernel, KernelConfig config, object[] parameters) =>
 			executor.Execute(kernel, _ => config, parameters);
 

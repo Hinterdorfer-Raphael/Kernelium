@@ -22,7 +22,7 @@ internal sealed class LaunchSizing
 	internal KernelConfig For1D(CompiledKernel compiled, int workItems)
 	{
 		int threads = groupSizes.GetValue(compiled, estimateGroupSize).Threads;
-		int blocks = DivideRoundUp(workItems, threads);
+		int blocks = GetBlockCount(workItems, threads, accelerator.MaxGridSize.X, nameof(workItems));
 		return new KernelConfig(blocks, threads);
 	}
 
@@ -62,7 +62,7 @@ internal sealed class LaunchSizing
 		return new KernelConfig(grid, group);
 	}
 
-	private static int GetBlockCount(int length, int groupSize, int gridLimit, string parameterName)
+	internal static int GetBlockCount(int length, int groupSize, int gridLimit, string parameterName)
 	{
 		int groups = DivideRoundUp(length, groupSize);
 		if (groups > gridLimit || (long)groups * groupSize - 1 > int.MaxValue)

@@ -13,6 +13,7 @@ public class GPUConfiguration
 		set => ComputeBackend = (ComputeBackend)value;
 	}
 
+	/// <summary>Index within the explicitly selected backend. Auto selects its own device.</summary>
 	public int DeviceIndex { get; set; }
 
 	/// <summary>Total CUDA pinned staging cache budget in bytes for this GPU. Zero disables caching.</summary>

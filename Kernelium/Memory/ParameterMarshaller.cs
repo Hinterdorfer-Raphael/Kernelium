@@ -38,8 +38,6 @@ namespace Kernelium.Memory
 					continue;
 
 				Type elementType = array.GetType().GetElementType()!;
-				if (array.GetType() != elementType.MakeArrayType())
-					throw new NotSupportedException("Only one-dimensional arrays are supported.");
 
 				bool copyIn = arrayArgument is null || arrayArgument.IsInput;
 				bool copyOut = arrayArgument is null || !arrayArgument.IsInput;

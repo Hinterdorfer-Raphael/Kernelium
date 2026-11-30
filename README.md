@@ -192,7 +192,8 @@ bool compiled = gpu.IsCompiled(VectorAdd);
 
 #### ClearKernelCache
 
-Clears Kernelium's internal kernel cache.
+Removes cached entries so future launches can compile them again. In-flight
+launches retain their compiled kernels until their work completes.
 
 ```csharp
 gpu.ClearKernelCache();

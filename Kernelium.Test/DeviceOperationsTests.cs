@@ -20,6 +20,8 @@ internal static class DeviceOperationsTests
 				_ => Assert.Fail("Work reached an unsafe stream.")));
 
 		Assert.That(error!.Message, Does.Contain("could not establish stream completion"));
+		Assert.Throws<InvalidOperationException>(() => operations.UseAccelerator<int>(() =>
+			throw new AssertionException("Compilation reached an unsafe stream.")));
 	}
 
 	[TestCase(true)]

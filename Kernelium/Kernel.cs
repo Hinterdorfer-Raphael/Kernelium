@@ -18,6 +18,7 @@ namespace Kernelium
 		internal Kernel(GPU gpu, Delegate method, CompilationStrategy strategy)
 		{
 			ArgumentNullException.ThrowIfNull(gpu);
+			gpu.ThrowIfDisposed();
 			if (!Enum.IsDefined(strategy))
 				throw new ArgumentOutOfRangeException(nameof(strategy));
 			KernelCompiler.ValidateKernel(method);

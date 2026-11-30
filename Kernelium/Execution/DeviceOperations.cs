@@ -186,8 +186,14 @@ internal sealed class DeviceOperations
 	internal T UseAccelerator<T>(Func<T> action)
 	{
 		using var reservation = OperationScheduler.Reserve(GetClaims(useDefaultStream: false));
+		reservation.Predecessors.GetAwaiter().GetResult();
+		reservation.CheckResources();
+		using var binding = accelerator.BindScoped();
 		return action();
 	}
+
+	internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(
+		OperationScheduler.IsClosed(Lifetime) || accelerator.IsDisposed, nameof(GPU));
 
 	internal void Dispose(Action tearDown)
 	{

@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Reflection;
 using ILGPU;
 using ILGPU.Runtime;
 using Kernelium.Compilation;
@@ -108,13 +109,20 @@ namespace Kernelium.Execution
 		private (object[] Parameters, OperationScheduler.Claims Claims, MemoryBuffer[] Allocations) Capture(
 			Delegate kernel, object[] parameters, bool useDefaultStream)
 		{
-			ValidateArguments(kernel, parameters);
+			ArgumentNullException.ThrowIfNull(parameters);
+			var signature = kernel.Method.GetParameters();
+			if (parameters.Length != signature.Length)
+				throw new ArgumentException(
+					$"Kernel expects {signature.Length} parameters, but {parameters.Length} were provided.",
+					nameof(parameters));
 			// Always capture into a real object array. A covariant params array
 			// can reject the views that replace its original entries.
 			var captured = new object[parameters.Length];
 			parameters.CopyTo(captured, 0);
 			var claims = operations.GetClaims(useDefaultStream);
-			return (captured, claims, marshaller.Capture(captured, claims));
+			var allocations = marshaller.Capture(captured, claims);
+			ValidateArgumentTypes(signature, captured);
+			return (captured, claims, allocations);
 		}
 
 		private void Launch(Kernel kernel, Func<ILGPU.Runtime.Kernel, KernelConfig> getConfig,
@@ -150,14 +158,30 @@ namespace Kernelium.Execution
 			}
 		}
 
-		private static void ValidateArguments(Delegate kernel, object[] parameters)
+		private static void ValidateArgumentTypes(ParameterInfo[] signature, object[] parameters)
 		{
-			ArgumentNullException.ThrowIfNull(parameters);
-			int expected = kernel.Method.GetParameters().Length;
-			if (parameters.Length != expected)
+			for (int i = 0; i < parameters.Length; i++)
+			{
+				Type expected = signature[i].ParameterType;
+				object argument = parameters[i] is ArrayArgument adapter ? adapter.Data : parameters[i];
+				Type actual = argument.GetType();
+				if (argument is Array)
+				{
+					if (!actual.IsSZArray)
+						throw new NotSupportedException("Only one-dimensional arrays are supported.");
+					if (expected.IsConstructedGenericType && expected.GetGenericTypeDefinition() == typeof(ArrayView<>) &&
+						expected.GetGenericArguments()[0] == actual.GetElementType())
+						continue;
+				}
+				else if (expected.IsAssignableFrom(actual))
+				{
+					continue;
+				}
+
 				throw new ArgumentException(
-					$"Kernel expects {expected} parameters, but {parameters.Length} were provided.",
+					$"Kernel parameter {i + 1} ('{signature[i].Name}') expects {expected}, but received {actual}.",
 					nameof(parameters));
+			}
 		}
 	}
 }

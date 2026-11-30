@@ -2,11 +2,49 @@ using System.Collections.Concurrent;
 using ILGPU;
 using Kernelium.DataTypes;
 using Kernelium.Enums;
+using Kernelium.Execution;
 
 namespace Kernelium.Test;
 
 internal static class TypedKernelTests
 {
+	[Test]
+	public static void UntypedLaunchRejectsIncorrectScalarAndArrayTypesBeforeCompilation()
+	{
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
+		var kernel = gpu.CreateKernel(Add, CompilationStrategy.Lazy);
+		var scalar = Assert.Throws<ArgumentException>(() => kernel.Execute(1, 1L, new int[1], new int[1]));
+		var array = Assert.ThrowsAsync<ArgumentException>(() =>
+			kernel.ExecuteAsync(1, 1, ArrayArgument.Input(new long[1]), new int[1]));
+
+		Assert.That(scalar!.Message, Does.Contain("'offset'").And.Contain("System.Int64"));
+		Assert.That(array!.Message, Does.Contain("'input'").And.Contain("System.Int64[]"));
+		Assert.That(kernel.IsCompiled, Is.False);
+	}
+
+	[TestCase(13, 4, 3)]
+	[TestCase(int.MaxValue, 3, int.MaxValue)]
+	public static void LaunchSizingRejectsGridAndPaddedIndexOverflow(int workItems, int groupSize, int gridLimit)
+	{
+		var error = Assert.Throws<ArgumentOutOfRangeException>(() =>
+			LaunchSizing.GetBlockCount(workItems, groupSize, gridLimit, nameof(workItems)));
+		Assert.That(error!.ParamName, Is.EqualTo(nameof(workItems)));
+	}
+
+	[Test]
+	public static void DisposedGpuRejectsCompilationAndCacheAccess()
+	{
+		using var gpu = new GPU(new() { ComputeBackend = ComputeBackend.Cpu });
+		var kernel = gpu.CreateKernel(Add, CompilationStrategy.Lazy);
+		gpu.Dispose();
+
+		Assert.Throws<ObjectDisposedException>(() => gpu.CreateKernel(Add, CompilationStrategy.Lazy));
+		Assert.Throws<ObjectDisposedException>(() => new Kernel(gpu, Add));
+		Assert.Throws<ObjectDisposedException>(() => gpu.IsCompiled(Add));
+		Assert.Throws<ObjectDisposedException>(gpu.ClearKernelCache);
+		Assert.Throws<ObjectDisposedException>(kernel.Compile);
+	}
+
 	[Test]
 	public static async Task TypedLaunchesAcceptScalarsAndArrayAdapters()
 	{
