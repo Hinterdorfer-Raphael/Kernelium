@@ -105,7 +105,7 @@ At 4096², Kernelium CUDA completed Mandelbrot in 12.11 ms versus 333.79 ms
 for native-threaded C#. For 4096² vector addition split into two batches, CUDA
 async submission averaged 11.44 ms versus 14.43 ms for serial submission.
 The CUDA timings include output downloads. The run covered CUDA and CPU.
-The benchmark harness was run from a separate local workspace.
+Run the [benchmark harness](https://github.com/Hinterdorfer-Raphael/Kernelium/tree/main/benchmarks/Kernelium.Benchmarks) from a source checkout.
 [Full benchmark results](https://github.com/Hinterdorfer-Raphael/Kernelium/blob/main/benchmarks/results/2026-11-28.md)
 
 ## API Documentation
