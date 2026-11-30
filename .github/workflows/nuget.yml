@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - develop
     tags:
       - 'v*'
 
@@ -39,7 +40,15 @@ jobs:
             echo "::error::Expected a release tag such as v0.2.0-preview.1 or v0.2.0."
             exit 1
           fi
-          echo "package=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then
+            echo "package=$version" >> "$GITHUB_OUTPUT"
+          else
+            project_version=$(dotnet msbuild Kernelium/Kernelium.csproj -p:Configuration=Release -getProperty:PackageVersion)
+            if [[ "$version" != "$project_version" ]]; then
+              echo "::error::Stable tag $TAG must match the project package version $project_version."
+              exit 1
+            fi
+          fi
       - run: dotnet restore Kernelium.slnx
       - name: Run tests
         run: dotnet test Kernelium.slnx -c Release --no-restore

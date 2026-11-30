@@ -16,7 +16,7 @@ public class GPUConfiguration
 	public int DeviceIndex { get; set; }
 
 	/// <summary>Total CUDA pinned staging cache budget in bytes for this GPU. Zero disables caching.</summary>
-	public long CudaPinnedStagingCacheBytes { get; set; } = 384L * 1024 * 1024;
+	public long CudaPinnedStagingCacheBytes { get; set; } = 128L * 1024 * 1024;
 
 	/// <summary>Optional callback invoked after a kernel execution completes or fails.</summary>
 	public Action<KernelExecutionInfo>? ExecutionDiagnostics { get; set; }

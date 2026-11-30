@@ -303,7 +303,7 @@ kernel uses. ILGPU runs one kernel at a time per CPU accelerator.
 
 ### Configure CUDA pinned staging
 
-CUDA caches up to 384 MiB of pinned host staging per `GPU` instance by
+CUDA caches up to 128 MiB of pinned host staging per `GPU` instance by
 default, divided among the default stream and two async streams. Allocations
 are made on demand. Set a smaller total budget in bytes when creating the GPU.
 
