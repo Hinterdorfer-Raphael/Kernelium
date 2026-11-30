@@ -13,7 +13,7 @@ Kernelium is MIT licensed and targets .NET 10.
 This README documents Kernelium 0.3.1. Install the package from NuGet:
 
 ```sh
-dotnet add package Kernelium --version 0.3.1
+dotnet add package Kernelium --version 0.3.1-preview.1
 ```
 
 To build against the checkout, add a project reference to `Kernelium/Kernelium.csproj`.
